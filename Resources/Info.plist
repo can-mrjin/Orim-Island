@@ -3,23 +3,23 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>Cairn</string>
+	<string>Orim Island</string>
 	<key>CFBundleExecutable</key>
-	<string>Cairn</string>
+	<string>Orim Island</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundleIconName</key>
 	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.cairn.app</string>
+	<string>com.orimisland.app</string>
 	<key>CFBundleName</key>
-	<string>Cairn</string>
+	<string>Orim Island</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.2.1</string>
+	<string>1.2.2</string>
 	<key>CFBundleVersion</key>
-	<string>1.2.1</string>
+	<string>1.2.2</string>
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>
@@ -28,21 +28,21 @@
 		<true/>
 	</dict>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>Cairn needs to control terminal apps to jump to the correct window and tab when you click a session.</string>
+	<string>Orim Island needs to control terminal apps to jump to the correct window and tab when you click a session.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Cairn uses Bluetooth to mirror the island onto Buddy.</string>
+	<string>Orim Island uses Bluetooth to mirror the island onto Buddy.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_codeisland._tcp</string>
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Cairn advertises itself on the local network so iPhone can mirror the island state.</string>
+	<string>Orim Island advertises itself on the local network so iPhone can mirror the island state.</string>
 	<key>SUAutomaticallyUpdate</key>
 	<true/>
 	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUFeedURL</key>
-	<string>https://raw.githubusercontent.com/can-mrjin/Cairn/main/appcast.xml</string>
+	<string>https://raw.githubusercontent.com/can-mrjin/Orim-Island/main/appcast.xml</string>
 	<key>SUScheduledCheckInterval</key>
 	<integer>14400</integer>
 </dict>

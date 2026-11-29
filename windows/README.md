@@ -1,16 +1,16 @@
-# Cairn for Windows
+# Orim Island for Windows
 
-Real-time AI coding agent status panel for Windows, part of [can-mrjin/Cairn](https://github.com/can-mrjin/Cairn) and adapted from [wxtsky/CodeIsland](https://github.com/wxtsky/CodeIsland).
+Real-time AI coding agent status panel for Windows, part of [can-mrjin/Orim-Island](https://github.com/can-mrjin/Orim-Island) and adapted from [wxtsky/CodeIsland](https://github.com/wxtsky/CodeIsland).
 
 [Installation](#installation) · [Features](#features) · [Supported Tools](#supported-tools) · [Build](#build-from-source) · [简体中文](README.zh-CN.md)
 
 ---
 
-![Cairn for Windows expanded panel](docs/images/big.png)
+![Orim Island for Windows expanded panel](docs/images/big.png)
 
-## What is Cairn for Windows?
+## What is Orim Island for Windows?
 
-Cairn for Windows is a compact, always-on-top status panel for AI coding agents. It shows active sessions, tool calls, permission requests, questions, completion states, and errors without requiring you to keep switching back to a terminal or AI desktop app.
+Orim Island for Windows is a compact, always-on-top status panel for AI coding agents. It shows active sessions, tool calls, permission requests, questions, completion states, and errors without requiring you to keep switching back to a terminal or AI desktop app.
 
 The interface is designed around a pure-black, pixel-style Windows island. Double-click to collapse it into a minimal status strip, drag it to any screen edge, or move it between monitors. Interactive requests automatically expand the panel so they are not missed.
 
@@ -30,7 +30,7 @@ The interface is designed around a pure-black, pixel-style Windows island. Doubl
 - **Dark themed controls** — Pixel-style settings, tray menu, action buttons, and scrollbars
 - **Global shortcuts** — Configurable shortcuts for toggling the panel and resolving permission requests
 - **Hook management** — Detect, install, repair, remove, and health-check supported agent hooks
-- **GitHub Releases update checker** — Checks [can-mrjin/Cairn](https://github.com/can-mrjin/Cairn/releases) automatically on startup or manually in **Settings → About**, with optional Beta channel toggle
+- **GitHub Releases update checker** — Checks [can-mrjin/Orim-Island](https://github.com/can-mrjin/Orim-Island/releases) automatically on startup or manually in **Settings → About**, with optional Beta channel toggle
 - **Local IPC** — User-scoped Windows named pipes keep agent events on the local machine
 
 ## Supported Tools
@@ -56,12 +56,12 @@ Event coverage depends on the hook API exposed by each tool and may vary between
 
 ### Release package
 
-1. Download `Cairn-Windows-<version>-win-x64.zip` from [GitHub Releases](https://github.com/can-mrjin/Cairn/releases) or the `cairn-windows` artifact in GitHub Actions.
+1. Download `Orim-Island-Windows-<version>-win-x64.zip` from [GitHub Releases](https://github.com/can-mrjin/Orim-Island/releases) or the `orim-island-windows` artifact in GitHub Actions.
 2. Extract the entire ZIP to a permanent folder.
 3. Run `CodeIsland.Windows.exe`.
 4. Open **Settings → Hooks**, then install or repair the hooks for the detected tools.
 
-> Do not copy only the EXE. Cairn for Windows is framework-dependent and requires the DLLs, runtime configuration, `CodeIsland.Bridge.exe`, icons, and GIF assets included beside it.
+> Do not copy only the EXE. Orim Island for Windows is framework-dependent and requires the DLLs, runtime configuration, `CodeIsland.Bridge.exe`, icons, and GIF assets included beside it.
 
 ### Requirements
 
@@ -75,7 +75,7 @@ Windows SmartScreen may warn about an unsigned build on first launch. Verify the
 
 ```text
 AI coding tool
-    → Cairn hook or Codex JSONL transcript
+    → Orim Island hook or Codex JSONL transcript
     → CodeIsland.Bridge
     → user-scoped Windows named pipe
     → CodeIsland.Windows
@@ -113,8 +113,8 @@ Shortcuts can be changed under **Settings → Shortcuts**.
 Requires the .NET 8 SDK specified by `global.json`.
 
 ```powershell
-git clone https://github.com/can-mrjin/Cairn.git
-cd Cairn\windows
+git clone https://github.com/can-mrjin/Orim-Island.git
+cd Orim Island\windows
 dotnet build CodeIsland.Windows.sln -c Release
 dotnet run --project CodeIsland.Windows\CodeIsland.Windows.csproj
 ```
@@ -132,7 +132,7 @@ Create the Windows release ZIP:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1
 ```
 
-The generated package (`Cairn-Windows-<version>-win-x64.zip`) and SHA-256 manifest (`release-manifest.json`) are written to `artifacts/`.
+The generated package (`Orim-Island-Windows-<version>-win-x64.zip`) and SHA-256 manifest (`release-manifest.json`) are written to `artifacts/`.
 
 ## Project Structure
 

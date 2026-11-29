@@ -11,11 +11,11 @@ public sealed record UpdateCheckResult(
     string? ErrorMessage = null);
 
 /// <summary>
-/// Checks GitHub Releases for newer Cairn for Windows builds with optional Beta channel support.
+/// Checks GitHub Releases for newer Orim Island for Windows builds with optional Beta channel support.
 /// </summary>
 public static class UpdateService
 {
-    public const string Repository = "can-mrjin/Cairn";
+    public const string Repository = "can-mrjin/Orim-Island";
 
     private static readonly HttpClient Client = CreateClient();
 
@@ -30,7 +30,7 @@ public static class UpdateService
                 var plus = info.IndexOf('+');
                 return plus > 0 ? info[..plus] : info;
             }
-            return Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.1";
+            return Assembly.GetExecutingAssembly().GetName().Version?.ToString(3) ?? "1.2.2";
         }
     }
 
@@ -162,7 +162,7 @@ public static class UpdateService
     private static HttpClient CreateClient()
     {
         var client = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
-        client.DefaultRequestHeaders.UserAgent.ParseAdd($"Cairn-Windows/{CurrentVersion}");
+        client.DefaultRequestHeaders.UserAgent.ParseAdd($"Orim-Island-Windows/{CurrentVersion}");
         client.DefaultRequestHeaders.Accept.ParseAdd("application/vnd.github+json");
         return client;
     }

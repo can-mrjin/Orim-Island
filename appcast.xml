@@ -3,9 +3,9 @@
      xmlns:dc="http://purl.org/dc/elements/1.1/"
      version="2.0">
   <channel>
-    <title>Cairn</title>
-    <link>https://raw.githubusercontent.com/can-mrjin/Cairn/main/appcast.xml</link>
-    <description>Most recent Cairn updates</description>
+    <title>Orim Island</title>
+    <link>https://raw.githubusercontent.com/can-mrjin/Orim-Island/main/appcast.xml</link>
+    <description>Most recent Orim Island updates</description>
     <language>en</language>
   </channel>
 </rss>

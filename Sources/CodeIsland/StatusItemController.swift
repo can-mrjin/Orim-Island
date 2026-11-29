@@ -44,7 +44,7 @@ final class StatusItemController: NSObject {
             if let button = item.button {
                 button.image = Self.menuBarIcon()
                 button.imageScaling = .scaleProportionallyDown
-                button.toolTip = "Cairn"
+                button.toolTip = "Orim Island"
             }
             item.menu = menu
             statusItem = item

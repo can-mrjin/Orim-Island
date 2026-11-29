@@ -18,11 +18,11 @@ jobs:
       - name: Download DMG from release
         run: |
           curl -L \
-            "https://github.com/can-mrjin/Cairn/releases/download/v${VERSION}/Cairn.dmg" \
-            -o Cairn.dmg
+            "https://github.com/can-mrjin/Orim-Island/releases/download/v${VERSION}/Orim-Island.dmg" \
+            -o Orim-Island.dmg
 
       - name: Compute SHA256
-        run: echo "SHA256=$(sha256sum Cairn.dmg | awk '{print $1}')" >> $GITHUB_ENV
+        run: echo "SHA256=$(sha256sum Orim-Island.dmg | awk '{print $1}')" >> $GITHUB_ENV
 
       - name: Update and push Homebrew tap
         if: ${{ github.event.release.prerelease == false }}
@@ -35,31 +35,31 @@ jobs:
           fi
           git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/can-mrjin/homebrew-tap.git" homebrew-tap
           mkdir -p homebrew-tap/Casks
-          cat > homebrew-tap/Casks/cairn.rb <<'CASK_EOF'
-          cask "cairn" do
+          cat > homebrew-tap/Casks/orim-island.rb <<'CASK_EOF'
+          cask "orim-island" do
             version "VERSION_PLACEHOLDER"
             sha256 "SHA256_PLACEHOLDER"
 
-            url "https://github.com/can-mrjin/Cairn/releases/download/v#{version}/Cairn.dmg"
-            name "Cairn"
+            url "https://github.com/can-mrjin/Orim-Island/releases/download/v#{version}/Orim-Island.dmg"
+            name "Orim Island"
             desc "macOS notch hub for AI coding agents"
-            homepage "https://github.com/can-mrjin/Cairn"
+            homepage "https://github.com/can-mrjin/Orim-Island"
 
-            app "Cairn.app"
+            app "Orim Island.app"
 
             zap trash: [
               "~/.codeisland",
             ]
           end
           CASK_EOF
-          sed -i "s/VERSION_PLACEHOLDER/${VERSION}/" homebrew-tap/Casks/cairn.rb
-          sed -i "s/SHA256_PLACEHOLDER/${SHA256}/" homebrew-tap/Casks/cairn.rb
-          sed -i 's/^          //' homebrew-tap/Casks/cairn.rb
+          sed -i "s/VERSION_PLACEHOLDER/${VERSION}/" homebrew-tap/Casks/orim-island.rb
+          sed -i "s/SHA256_PLACEHOLDER/${SHA256}/" homebrew-tap/Casks/orim-island.rb
+          sed -i 's/^          //' homebrew-tap/Casks/orim-island.rb
           cd homebrew-tap
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Casks/cairn.rb
-          git commit -m "Update cairn to ${VERSION}"
+          git add Casks/orim-island.rb
+          git commit -m "Update orim-island to ${VERSION}"
           git push
 
   publish-windows:

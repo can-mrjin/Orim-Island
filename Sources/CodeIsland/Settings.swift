@@ -320,22 +320,25 @@ class SettingsManager {
 
     private let defaults = UserDefaults.standard
 
-    /// One-time migration when upgrading from `com.flowisland.app` to `com.cairn.app`
-    /// so existing user preferences carry over without resetting.
-    private func migrateLegacyFlowIslandPreferencesIfNeeded() {
+    /// One-time migration when upgrading from legacy bundle IDs (`com.cairn.app`,
+    /// `com.flowisland.app`) to `com.orimisland.app` so existing user preferences
+    /// carry over without resetting.
+    private func migrateLegacyPreferencesIfNeeded() {
         guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
-        let flagKey = "cairn.migratedFromFlowIsland"
+        let flagKey = "orimisland.migratedFromLegacySuites"
         guard !defaults.bool(forKey: flagKey) else { return }
         defaults.set(true, forKey: flagKey)
-        if let legacy = UserDefaults(suiteName: "com.flowisland.app")?.persistentDomain(forName: "com.flowisland.app") {
-            for (key, value) in legacy where defaults.object(forKey: key) == nil {
-                defaults.set(value, forKey: key)
+        for suite in ["com.cairn.app", "com.flowisland.app"] {
+            if let legacy = UserDefaults(suiteName: suite)?.persistentDomain(forName: suite) {
+                for (key, value) in legacy where defaults.object(forKey: key) == nil {
+                    defaults.set(value, forKey: key)
+                }
             }
         }
     }
 
     private init() {
-        migrateLegacyFlowIslandPreferencesIfNeeded()
+        migrateLegacyPreferencesIfNeeded()
         defaults.register(defaults: [
             SettingsKey.displayChoice: SettingsDefaults.displayChoice,
             SettingsKey.allowHorizontalDrag: SettingsDefaults.allowHorizontalDrag,

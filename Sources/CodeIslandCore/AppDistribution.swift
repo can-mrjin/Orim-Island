@@ -4,7 +4,7 @@ import Foundation
 public enum ReleaseNotesLink {
     /// Same repository the Sparkle feed (`SUFeedURL` in Info.plist) and every
     /// appcast `<link>` point at.
-    public static let repositoryURL = "https://github.com/can-mrjin/Cairn"
+    public static let repositoryURL = "https://github.com/can-mrjin/Orim-Island"
 
     /// The release page for `version`. Releases are tagged `v<version>`
     /// (`releases/tag/v1.0.34`, see appcast.xml). Anything that cannot be a

@@ -27,8 +27,8 @@ Console.WriteLine("SMOKE PASS: transparent app icon and pixel-theme tray menu ve
 
 var statusConverter = new SessionStatusTextConverter();
 Require((string)statusConverter.Convert(null, typeof(string), null!, System.Globalization.CultureInfo.InvariantCulture)
-        == "CAIRN 0",
-    "Collapsed idle panel must show CAIRN 0 instead of an active-session status.");
+        == "ORIM 0",
+    "Collapsed idle panel must show ORIM 0 instead of an active-session status.");
 Require(UpdateService.IsNewer("1.2.1", "1.2.1-beta.7")
         && UpdateService.IsNewer("1.2.1-beta.8", "1.2.1-beta.7")
         && !UpdateService.IsNewer("1.2.1-beta.7", "1.2.1"),
@@ -426,7 +426,7 @@ Require(commandEvent is { Type: AgentEventType.ToolStart, Text: null },
     "Shell commands must not be copied into the collapsed output text.");
 var syntheticStatusSession = resumedSession with { LastMessage = null, ActiveTool = "exec" };
 Require((string)statusConverter.Convert(syntheticStatusSession, typeof(string), "collapsed",
-            System.Globalization.CultureInfo.InvariantCulture) == "CAIRN 1",
+            System.Globalization.CultureInfo.InvariantCulture) == "ORIM 1",
     "Collapsed status must never fabricate running exec_ or thinking_.");
 var liveStore = new DesktopSessionStore();
 liveStore.Apply(new AgentEvent("old-message", "live-session", AgentKind.Codex,

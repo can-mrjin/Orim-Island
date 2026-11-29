@@ -161,15 +161,22 @@ enum ClaudeDiscovery {
         return sessionId
     }
 
-    /// `procStart` as Claude Code writes it: "Fri Oct 23 00:59:52 2026", UTC
-    /// (a day below 10 may be space-padded).
-    static func parseRecordedProcessStart(_ raw: String) -> Date? {
-        let collapsed = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    private static let recordedProcessStartLock = NSLock()
+    private static let recordedProcessStartFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = TimeZone(identifier: "UTC")
         formatter.dateFormat = "EEE MMM d HH:mm:ss yyyy"
-        return formatter.date(from: collapsed)
+        return formatter
+    }()
+
+    /// `procStart` as Claude Code writes it: "Fri Oct 23 00:59:52 2026", UTC
+    /// (a day below 10 may be space-padded).
+    static func parseRecordedProcessStart(_ raw: String) -> Date? {
+        let collapsed = raw.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        recordedProcessStartLock.lock()
+        defer { recordedProcessStartLock.unlock() }
+        return recordedProcessStartFormatter.date(from: collapsed)
     }
 
     struct ClaudeDiscoveryProcess {
