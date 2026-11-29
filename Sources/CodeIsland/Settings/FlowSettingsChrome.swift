@@ -346,7 +346,7 @@ struct AppLogoView: View {
 
     private static let cachedLogoImage: NSImage? = {
         guard let url = Bundle.appModule.url(
-            forResource: "Orim IslandLogo",
+            forResource: "OrimIslandLogo",
             withExtension: "png",
             subdirectory: "Resources"
         ) else { return nil }
