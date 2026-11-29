@@ -34,6 +34,7 @@ struct AppearancePage: View {
     @AppStorage(SettingsKey.customNotchHeight) private var customNotchHeight = SettingsDefaults.customNotchHeight
     @AppStorage(SettingsKey.notchAnimationSpeed) private var notchAnimationSpeed = SettingsDefaults.notchAnimationSpeed
     @AppStorage(SettingsKey.panelMaterialMode) private var panelMaterialModeRaw = SettingsDefaults.panelMaterialMode
+    @AppStorage(SettingsKey.panelOpacity) private var panelOpacity = SettingsDefaults.panelOpacity
     @AppStorage(SettingsKey.panelAccentTheme) private var panelAccentThemeRaw = SettingsDefaults.panelAccentTheme
     @AppStorage(SettingsKey.displayChoice) private var displayChoice = SettingsDefaults.displayChoice
     @State private var activeHasNotch: Bool = false
@@ -99,6 +100,7 @@ struct AppearancePage: View {
                         showProjectName: showProjectName,
                         density: sessionListDensityBinding.wrappedValue,
                         materialMode: panelMaterialModeBinding.wrappedValue,
+                        panelOpacity: PanelOpacity.clamped(panelOpacity),
                         accentTheme: panelAccentTheme
                     )
                 }
@@ -114,6 +116,19 @@ struct AppearancePage: View {
                         Text(l10n[mode.titleKey]).tag(mode)
                     }
                 }
+
+                FlowSettingsDivider()
+                FlowSettingsSliderRow(
+                    title: l10n["panel_opacity"],
+                    subtitle: l10n["panel_opacity_desc"],
+                    valueText: "\(Int((PanelOpacity.clamped(panelOpacity) * 100).rounded()))%",
+                    value: Binding(
+                        get: { PanelOpacity.clamped(panelOpacity) },
+                        set: { panelOpacity = PanelOpacity.clamped($0) }
+                    ),
+                    range: PanelOpacity.minimum...PanelOpacity.maximum,
+                    step: PanelOpacity.step
+                )
 
                 FlowSettingsDivider()
                 FlowSettingsRow(verticalPadding: 11) {
@@ -357,6 +372,7 @@ private struct AppearancePreview: View {
     let showProjectName: Bool
     var density: SessionListDensity = .comfortable
     var materialMode: PanelMaterialMode = .pureBlack
+    var panelOpacity: Double = SettingsDefaults.panelOpacity
     var accentTheme: PanelAccentTheme = .emerald
 
     private var fs: CGFloat { CGFloat(fontSize) }
@@ -379,21 +395,27 @@ private struct AppearancePreview: View {
         }
         .background(
             ZStack {
-                if materialMode == .vibrancy {
+                if materialMode == .liquidGlass {
+                    NotchLiquidGlassView(opacity: panelOpacity, cornerRadius: 14)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                } else if materialMode == .vibrancy {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(.ultraThinMaterial)
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color.black.opacity(0.68))
+                                .fill(Color.black.opacity(max(0.12, panelOpacity * 0.72)))
                         )
                 } else {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.black)
+                        .fill(Color.black.opacity(panelOpacity))
                 }
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(.white.opacity(materialMode == .vibrancy ? 0.14 : 0.08), lineWidth: 0.75)
+                    .strokeBorder(
+                        .white.opacity(materialMode == .liquidGlass ? 0.24 : (materialMode == .vibrancy ? 0.16 : 0.08)),
+                        lineWidth: materialMode == .liquidGlass ? 0.9 : 0.75
+                    )
             )
         )
         .environment(\.colorScheme, .dark)

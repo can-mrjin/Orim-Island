@@ -74,7 +74,8 @@ enum SettingsKey {
     static let maxPanelHeight = "maxPanelHeight"
     static let maxVisibleSessions = "maxVisibleSessions"
     static let sessionListDensity = "sessionListDensity"  // SessionListDensity raw value: "comfortable" | "compact" | "minimal"
-    static let panelMaterialMode = "panelMaterialMode"    // PanelMaterialMode raw value: "pureBlack" | "vibrancy"
+    static let panelMaterialMode = "panelMaterialMode"    // PanelMaterialMode raw value: "pureBlack" | "vibrancy" | "liquidGlass"
+    static let panelOpacity = "panelOpacity"              // Double in 0.25...1.00
     static let panelAccentTheme = "panelAccentTheme"      // PanelAccentTheme raw value: "emerald" | "sky" | ...
     static let contentFontSize = "contentFontSize"
     static let aiMessageLines = "aiMessageLines"
@@ -231,6 +232,7 @@ struct SettingsDefaults {
     static let maxVisibleSessions = 5
     static let sessionListDensity = SessionListDensity.comfortable.rawValue
     static let panelMaterialMode = PanelMaterialMode.pureBlack.rawValue
+    static let panelOpacity: Double = 0.78
     static let panelAccentTheme = PanelAccentTheme.emerald.rawValue
     static let contentFontSize = 11
     static let aiMessageLines = 1
@@ -368,6 +370,7 @@ class SettingsManager {
             SettingsKey.maxVisibleSessions: SettingsDefaults.maxVisibleSessions,
             SettingsKey.sessionListDensity: SettingsDefaults.sessionListDensity,
             SettingsKey.panelMaterialMode: SettingsDefaults.panelMaterialMode,
+            SettingsKey.panelOpacity: SettingsDefaults.panelOpacity,
             SettingsKey.panelAccentTheme: SettingsDefaults.panelAccentTheme,
             SettingsKey.contentFontSize: SettingsDefaults.contentFontSize,
             SettingsKey.aiMessageLines: SettingsDefaults.aiMessageLines,

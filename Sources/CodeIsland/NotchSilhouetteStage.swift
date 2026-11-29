@@ -22,8 +22,12 @@ struct NotchSilhouetteTarget: Equatable {
     var expanded: Bool
     /// Whether macOS vibrancy glass surface should show when expanded.
     var usesVibrancy: Bool
-    /// Subtle edge stroke opacity (0 when collapsed, ~0.08–0.14 when expanded).
+    /// Subtle edge stroke opacity (0 when collapsed, ~0.08–0.24 when expanded).
     var strokeOpacity: Float
+    /// Active panel surface style (`.pureBlack`, `.vibrancy`, or `.liquidGlass`).
+    var materialMode: PanelMaterialMode = .pureBlack
+    /// User-configured panel opacity (`0.25...1.00`) applied when expanded.
+    var panelOpacity: Double = SettingsDefaults.panelOpacity
 }
 
 enum NotchSilhouetteMotionKind: Equatable {
@@ -149,7 +153,9 @@ private struct ActiveSilhouetteFlight {
             offsetX: start.offsetX + (end.offsetX - start.offsetX) * pw,
             expanded: end.expanded,
             usesVibrancy: end.usesVibrancy,
-            strokeOpacity: end.strokeOpacity
+            strokeOpacity: end.strokeOpacity,
+            materialMode: end.materialMode,
+            panelOpacity: end.panelOpacity
         )
     }
 }
@@ -232,6 +238,8 @@ final class NotchSilhouetteStageView: NSView {
     private let vibrancyView = NSVisualEffectView(frame: .zero)
     private let vibrancyTintLayer = CAGradientLayer()
     private let vibrancyMaskLayer = CAShapeLayer()
+    private let liquidGlassView: NSView?
+    private let liquidGlassMaskLayer = CAShapeLayer()
     private let contentContainer = ContentMaskContainerView(frame: .zero)
     private let contentMaskLayer = CAShapeLayer()
     private let strokeView = PassthroughStrokeView(frame: .zero)
@@ -259,6 +267,16 @@ final class NotchSilhouetteStageView: NSView {
 
     init(hostingView: NSView) {
         self.hostingView = hostingView
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView(frame: .zero)
+            glass.appearance = NSAppearance(named: .darkAqua)
+            glass.style = .regular
+            glass.wantsLayer = true
+            glass.isHidden = true
+            self.liquidGlassView = glass
+        } else {
+            self.liquidGlassView = nil
+        }
         super.init(frame: .zero)
         wantsLayer = true
         autoresizesSubviews = false
@@ -266,24 +284,28 @@ final class NotchSilhouetteStageView: NSView {
         // 1. Solid black backdrop
         addSubview(backdropView)
 
-        // 2. macOS dark vibrancy glass backdrop (shown only when vibrancy mode + expanded)
+        // 2a. macOS dark vibrancy glass backdrop (shown when vibrancy mode + expanded,
+        //     or as fallback for liquidGlass on macOS 14–15)
         vibrancyView.material = .hudWindow
         vibrancyView.blendingMode = .behindWindow
         vibrancyView.state = .active
         vibrancyView.appearance = NSAppearance(named: .darkAqua)
         vibrancyView.wantsLayer = true
         vibrancyView.isHidden = true
-        vibrancyTintLayer.colors = [
-            NSColor.black.withAlphaComponent(0.90).cgColor,
-            NSColor.black.withAlphaComponent(0.54).cgColor,
-            NSColor.black.withAlphaComponent(0.62).cgColor,
-        ]
         vibrancyTintLayer.startPoint = CGPoint(x: 0.5, y: 1.0)
         vibrancyTintLayer.endPoint = CGPoint(x: 0.5, y: 0.0)
         vibrancyView.layer?.addSublayer(vibrancyTintLayer)
         vibrancyMaskLayer.fillColor = NSColor.black.cgColor
         vibrancyView.layer?.mask = vibrancyMaskLayer
         addSubview(vibrancyView)
+
+        // 2b. Native macOS 26+ Liquid Glass (`NSGlassEffectView`), masked by the
+        //     same 120 Hz GPU silhouette path so concave top shoulders stay crisp.
+        if let glass = liquidGlassView {
+            liquidGlassMaskLayer.fillColor = NSColor.black.cgColor
+            glass.layer?.mask = liquidGlassMaskLayer
+            addSubview(glass)
+        }
 
         // 3. Hosted SwiftUI content wrapped in a plain non-flipped container
         //    masked by the exact same GPU silhouette as backdrop & vibrancy.
@@ -310,6 +332,8 @@ final class NotchSilhouetteStageView: NSView {
         vibrancyView.frame = bounds
         vibrancyTintLayer.frame = bounds
         vibrancyMaskLayer.frame = bounds
+        liquidGlassView?.frame = bounds
+        liquidGlassMaskLayer.frame = bounds
         contentContainer.frame = bounds
         hostingView.frame = contentContainer.bounds
         contentMaskLayer.frame = contentContainer.bounds
@@ -468,43 +492,21 @@ final class NotchSilhouetteStageView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
-        let showGlass = target.usesVibrancy && target.expanded
-        // Keep black backdrop underneath during glass fade so collapse never pops
-        backdropView.shapeLayer.opacity = 1
-        if showGlass {
-            vibrancyView.isHidden = false
-            let fadeIn = CABasicAnimation(keyPath: "opacity")
-            fadeIn.fromValue = vibrancyView.layer?.presentation()?.opacity ?? vibrancyView.layer?.opacity ?? 0
-            fadeIn.toValue = Float(1.0)
-            fadeIn.duration = 0.16 / speed
-            fadeIn.preferredFrameRateRange = proMotionRange
-            vibrancyView.layer?.opacity = 1.0
-            vibrancyView.layer?.add(fadeIn, forKey: "vibrancyOpacity")
-        } else if !vibrancyView.isHidden {
-            let fadeOut = CABasicAnimation(keyPath: "opacity")
-            fadeOut.fromValue = vibrancyView.layer?.presentation()?.opacity ?? vibrancyView.layer?.opacity ?? 1
-            fadeOut.toValue = Float(0.0)
-            fadeOut.duration = 0.14 / speed
-            fadeOut.preferredFrameRateRange = proMotionRange
-            vibrancyView.layer?.opacity = 0.0
-            vibrancyView.layer?.add(fadeOut, forKey: "vibrancyOpacity")
-            let hideWork = DispatchWorkItem { [weak self] in
-                guard let self, !(self.currentTarget?.usesVibrancy == true && self.currentTarget?.expanded == true) else { return }
-                self.vibrancyView.isHidden = true
-            }
-            vibrancyHideWork = hideWork
-            DispatchQueue.main.asyncAfter(deadline: .now() + sampleDuration + 0.04, execute: hideWork)
-        }
+        applySurfaceAppearance(for: target, animated: true, speed: speed, sampleDuration: sampleDuration, frameRate: proMotionRange)
 
         // Set model-layer final paths BEFORE installing the keyframe animation
         backdropView.shapeLayer.path = finalPath
         vibrancyMaskLayer.path = finalPath
+        liquidGlassMaskLayer.path = finalPath
         contentMaskLayer.path = finalPath
         strokeView.shapeLayer.path = finalPath
 
         backdropView.shapeLayer.add(pathAnim, forKey: "notchSilhouettePath")
         if !vibrancyView.isHidden {
             vibrancyMaskLayer.add(pathAnim, forKey: "notchSilhouettePath")
+        }
+        if let glass = liquidGlassView, !glass.isHidden {
+            liquidGlassMaskLayer.add(pathAnim, forKey: "notchSilhouettePath")
         }
         contentMaskLayer.add(pathAnim, forKey: "notchSilhouettePath")
         strokeView.shapeLayer.add(pathAnim, forKey: "notchSilhouettePath")
@@ -520,12 +522,131 @@ final class NotchSilhouetteStageView: NSView {
         CATransaction.flush()
     }
 
+    private func resolveEffectiveMaterial(for target: NotchSilhouetteTarget) -> PanelMaterialMode {
+        if target.materialMode != .pureBlack {
+            return target.materialMode
+        }
+        return target.usesVibrancy ? .vibrancy : .pureBlack
+    }
+
+    private func applySurfaceAppearance(
+        for target: NotchSilhouetteTarget,
+        animated: Bool,
+        speed: Double = 1.0,
+        sampleDuration: TimeInterval = 0,
+        frameRate: CAFrameRateRange? = nil
+    ) {
+        let mode = resolveEffectiveMaterial(for: target)
+        let clampedOpacity = PanelOpacity.clamped(target.panelOpacity)
+        let showLiquidGlass = target.expanded && mode == .liquidGlass && liquidGlassView != nil
+        let showVibrancy = target.expanded && (mode == .vibrancy || (mode == .liquidGlass && liquidGlassView == nil))
+
+        // Update vibrancy tint gradient dynamically with user opacity so the glass
+        // ranges from airy frosted translucency to deep high-contrast charcoal.
+        let topAlpha = min(0.94, max(0.28, clampedOpacity * 0.92))
+        let midAlpha = min(0.86, max(0.08, (clampedOpacity - 0.18) * 0.72))
+        let botAlpha = min(0.90, max(0.12, (clampedOpacity - 0.14) * 0.78))
+        vibrancyTintLayer.colors = [
+            NSColor.black.withAlphaComponent(topAlpha).cgColor,
+            NSColor.black.withAlphaComponent(midAlpha).cgColor,
+            NSColor.black.withAlphaComponent(botAlpha).cgColor,
+        ]
+
+        // Configure native macOS 26+ Liquid Glass (`NSGlassEffectView`)
+        if #available(macOS 26.0, *), let glass = liquidGlassView as? NSGlassEffectView {
+            glass.style = clampedOpacity < 0.45 ? .clear : .regular
+            glass.cornerRadius = target.bottomRadius
+            let tintAlpha = max(0.06, min(0.84, (clampedOpacity - 0.15) * 0.92))
+            glass.tintColor = NSColor.black.withAlphaComponent(tintAlpha)
+        }
+
+        // Solid black backdrop: opaque when collapsed (blends into hardware notch);
+        // hidden when expanded in a glass mode so real desktop blur/refraction shows through;
+        // opacity-controlled when expanded in pureBlack mode.
+        let targetBackdropOpacity: Float = {
+            if !target.expanded { return 1.0 }
+            if showLiquidGlass || showVibrancy { return 0.0 }
+            return Float(clampedOpacity)
+        }()
+
+        if animated, let frameRate {
+            let backdropAnim = CABasicAnimation(keyPath: "opacity")
+            backdropAnim.fromValue = backdropView.shapeLayer.presentation()?.opacity ?? backdropView.shapeLayer.opacity
+            backdropAnim.toValue = targetBackdropOpacity
+            backdropAnim.duration = 0.16 / speed
+            backdropAnim.preferredFrameRateRange = frameRate
+            backdropView.shapeLayer.opacity = targetBackdropOpacity
+            backdropView.shapeLayer.add(backdropAnim, forKey: "backdropOpacity")
+
+            transitionGlassLayer(vibrancyView, show: showVibrancy, speed: speed, sampleDuration: sampleDuration, frameRate: frameRate, key: "vibrancyOpacity")
+            if let glass = liquidGlassView {
+                transitionGlassLayer(glass, show: showLiquidGlass, speed: speed, sampleDuration: sampleDuration, frameRate: frameRate, key: "liquidGlassOpacity")
+            }
+        } else {
+            backdropView.shapeLayer.opacity = targetBackdropOpacity
+            vibrancyView.isHidden = !showVibrancy
+            vibrancyView.layer?.opacity = showVibrancy ? 1.0 : 0.0
+            if let glass = liquidGlassView {
+                glass.isHidden = !showLiquidGlass
+                glass.layer?.opacity = showLiquidGlass ? 1.0 : 0.0
+            }
+        }
+    }
+
+    private func transitionGlassLayer(
+        _ view: NSView,
+        show: Bool,
+        speed: Double,
+        sampleDuration: TimeInterval,
+        frameRate: CAFrameRateRange,
+        key: String
+    ) {
+        if show {
+            view.isHidden = false
+            let fadeIn = CABasicAnimation(keyPath: "opacity")
+            fadeIn.fromValue = view.layer?.presentation()?.opacity ?? view.layer?.opacity ?? 0
+            fadeIn.toValue = Float(1.0)
+            fadeIn.duration = 0.16 / speed
+            fadeIn.preferredFrameRateRange = frameRate
+            view.layer?.opacity = 1.0
+            view.layer?.add(fadeIn, forKey: key)
+        } else if !view.isHidden {
+            let fadeOut = CABasicAnimation(keyPath: "opacity")
+            fadeOut.fromValue = view.layer?.presentation()?.opacity ?? view.layer?.opacity ?? 1
+            fadeOut.toValue = Float(0.0)
+            fadeOut.duration = 0.14 / speed
+            fadeOut.preferredFrameRateRange = frameRate
+            view.layer?.opacity = 0.0
+            view.layer?.add(fadeOut, forKey: key)
+            let hideWork = DispatchWorkItem { [weak self, weak view] in
+                guard let self, let view else { return }
+                let stillNeeds: Bool
+                if let t = self.currentTarget, t.expanded {
+                    let mode = self.resolveEffectiveMaterial(for: t)
+                    if view === self.liquidGlassView {
+                        stillNeeds = mode == .liquidGlass
+                    } else {
+                        stillNeeds = mode == .vibrancy || (mode == .liquidGlass && self.liquidGlassView == nil)
+                    }
+                } else {
+                    stillNeeds = false
+                }
+                if !stillNeeds { view.isHidden = true }
+            }
+            vibrancyHideWork = hideWork
+            DispatchQueue.main.asyncAfter(deadline: .now() + sampleDuration + 0.04, execute: hideWork)
+        }
+    }
+
     private func removePathAnimations() {
         vibrancyHideWork?.cancel()
         vibrancyHideWork = nil
         backdropView.shapeLayer.removeAnimation(forKey: "notchSilhouettePath")
+        backdropView.shapeLayer.removeAnimation(forKey: "backdropOpacity")
         vibrancyMaskLayer.removeAnimation(forKey: "notchSilhouettePath")
         vibrancyView.layer?.removeAnimation(forKey: "vibrancyOpacity")
+        liquidGlassMaskLayer.removeAnimation(forKey: "notchSilhouettePath")
+        liquidGlassView?.layer?.removeAnimation(forKey: "liquidGlassOpacity")
         contentMaskLayer.removeAnimation(forKey: "notchSilhouettePath")
         strokeView.shapeLayer.removeAnimation(forKey: "notchSilhouettePath")
         strokeView.shapeLayer.removeAnimation(forKey: "notchStrokeOpacity")
@@ -534,12 +655,10 @@ final class NotchSilhouetteStageView: NSView {
     private func applyStaticTarget(_ target: NotchSilhouetteTarget) {
         let path = Self.silhouettePath(for: target, in: bounds, flipped: false)
         lastRenderedBounds = bounds
-        let showGlass = target.usesVibrancy && target.expanded
-        vibrancyView.isHidden = !showGlass
-        vibrancyView.layer?.opacity = showGlass ? 1.0 : 0.0
-        backdropView.shapeLayer.opacity = 1
+        applySurfaceAppearance(for: target, animated: false)
         backdropView.shapeLayer.path = path
         vibrancyMaskLayer.path = path
+        liquidGlassMaskLayer.path = path
         contentMaskLayer.path = path
         strokeView.shapeLayer.path = path
         strokeView.shapeLayer.opacity = target.strokeOpacity

@@ -7,16 +7,35 @@ enum PanelMaterialMode: String, CaseIterable {
     case pureBlack
     /// Native macOS dark translucent vibrancy (`NSVisualEffectView`, `.hudWindow`).
     case vibrancy
+    /// Native macOS Liquid Glass (`NSGlassEffectView` on macOS 26+, falling back to
+    /// high-clarity frosted glass on macOS 14–15).
+    case liquidGlass
 
     init(storedValue: String?) {
         self = storedValue.flatMap(PanelMaterialMode.init(rawValue:)) ?? .pureBlack
+    }
+
+    var isGlassSurface: Bool {
+        self == .vibrancy || self == .liquidGlass
     }
 
     var titleKey: String {
         switch self {
         case .pureBlack: return "panel_material_pure_black"
         case .vibrancy: return "panel_material_vibrancy"
+        case .liquidGlass: return "panel_material_liquid_glass"
         }
+    }
+}
+
+enum PanelOpacity {
+    static let minimum: Double = 0.25
+    static let maximum: Double = 1.0
+    static let step: Double = 0.05
+
+    static func clamped(_ value: Double) -> Double {
+        guard value.isFinite else { return SettingsDefaults.panelOpacity }
+        return min(maximum, max(minimum, value))
     }
 }
 
@@ -78,5 +97,46 @@ struct NotchVisualEffectView: NSViewRepresentable {
         if nsView.material != material { nsView.material = material }
         if nsView.blendingMode != blendingMode { nsView.blendingMode = blendingMode }
         if nsView.state != .active { nsView.state = .active }
+    }
+}
+
+/// Native macOS 26+ Liquid Glass surface (`NSGlassEffectView`) with graceful
+/// fallback to frosted `NSVisualEffectView` on macOS 14–15.
+struct NotchLiquidGlassView: NSViewRepresentable {
+    var opacity: Double = SettingsDefaults.panelOpacity
+    var cornerRadius: CGFloat = 14
+
+    func makeNSView(context: Context) -> NSView {
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.appearance = NSAppearance(named: .darkAqua)
+            applyGlassStyle(to: glass)
+            return glass
+        } else {
+            let v = NSVisualEffectView()
+            v.material = .hudWindow
+            v.blendingMode = .behindWindow
+            v.state = .active
+            v.appearance = NSAppearance(named: .darkAqua)
+            v.isEmphasized = true
+            return v
+        }
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        if #available(macOS 26.0, *), let glass = nsView as? NSGlassEffectView {
+            applyGlassStyle(to: glass)
+        }
+    }
+
+    @available(macOS 26.0, *)
+    private func applyGlassStyle(to glass: NSGlassEffectView) {
+        let clamped = PanelOpacity.clamped(opacity)
+        glass.style = clamped < 0.45 ? .clear : .regular
+        glass.cornerRadius = cornerRadius
+        // Map user opacity (0.25...1.0) to a dark glass tint alpha (0.12...0.82)
+        // so lower values stay crystal-clear while higher values increase contrast.
+        let tintAlpha = max(0.08, min(0.84, (clamped - 0.15) * 0.92))
+        glass.tintColor = NSColor.black.withAlphaComponent(tintAlpha)
     }
 }

@@ -241,6 +241,7 @@ struct NotchPanelView: View {
     @AppStorage(SettingsKey.hoverExpandDelay) private var hoverExpandDelay = SettingsDefaults.hoverExpandDelay
     @AppStorage(SettingsKey.showProjectName) private var showProjectName = SettingsDefaults.showProjectName
     @AppStorage(SettingsKey.panelMaterialMode) private var panelMaterialModeRaw = SettingsDefaults.panelMaterialMode
+    @AppStorage(SettingsKey.panelOpacity) private var panelOpacity = SettingsDefaults.panelOpacity
     @AppStorage(SettingsKey.panelAccentTheme) private var panelAccentThemeRaw = SettingsDefaults.panelAccentTheme
     @AppStorage(SettingsKey.notchAnimationSpeed) private var notchAnimationSpeed = SettingsDefaults.notchAnimationSpeed
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -433,6 +434,15 @@ struct NotchPanelView: View {
         } else {
             h = notchHeight
         }
+        let clampedOpacity = PanelOpacity.clamped(panelOpacity)
+        let stroke: Float = {
+            guard shouldShowExpanded else { return 0 }
+            switch panelMaterialMode {
+            case .pureBlack: return 0.08
+            case .vibrancy: return 0.16
+            case .liquidGlass: return 0.24
+            }
+        }()
         return NotchSilhouetteTarget(
             totalWidth: silhouetteTotalWidth,
             height: h,
@@ -440,8 +450,10 @@ struct NotchPanelView: View {
             bottomRadius: silhouetteBottomRadius,
             offsetX: quotaReserve.shift,
             expanded: shouldShowExpanded,
-            usesVibrancy: panelMaterialMode == .vibrancy,
-            strokeOpacity: shouldShowExpanded ? (panelMaterialMode == .vibrancy ? 0.14 : 0.08) : 0
+            usesVibrancy: panelMaterialMode.isGlassSurface,
+            strokeOpacity: stroke,
+            materialMode: panelMaterialMode,
+            panelOpacity: clampedOpacity
         )
     }
 
@@ -554,14 +566,21 @@ struct NotchPanelView: View {
                 .background {
                     if !usesStageMask {
                         ZStack {
-                            if shouldShowExpanded && panelMaterialMode == .vibrancy {
+                            if shouldShowExpanded && panelMaterialMode == .liquidGlass {
+                                NotchLiquidGlassView(
+                                    opacity: PanelOpacity.clamped(panelOpacity),
+                                    cornerRadius: silhouetteBottomRadius
+                                )
+                                .clipShape(islandShape)
+                            } else if shouldShowExpanded && panelMaterialMode == .vibrancy {
+                                let clamped = PanelOpacity.clamped(panelOpacity)
                                 NotchVisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
                                     .overlay(
                                         LinearGradient(
                                             colors: [
-                                                Color.black.opacity(0.92),
-                                                Color.black.opacity(0.56),
-                                                Color.black.opacity(0.64),
+                                                Color.black.opacity(min(0.92, clamped * 0.92)),
+                                                Color.black.opacity(max(0.12, clamped * 0.52)),
+                                                Color.black.opacity(max(0.16, clamped * 0.60)),
                                             ],
                                             startPoint: .top,
                                             endPoint: .bottom
@@ -570,12 +589,16 @@ struct NotchPanelView: View {
                                     .clipShape(islandShape)
                             } else {
                                 islandShape
-                                    .fill(.black)
+                                    .fill(Color.black.opacity(shouldShowExpanded ? PanelOpacity.clamped(panelOpacity) : 1.0))
                             }
                             islandShape
                                 .stroke(
-                                    .white.opacity(shouldShowExpanded ? (panelMaterialMode == .vibrancy ? 0.14 : 0.08) : 0),
-                                    lineWidth: 0.75
+                                    .white.opacity(
+                                        shouldShowExpanded
+                                            ? (panelMaterialMode == .liquidGlass ? 0.24 : (panelMaterialMode == .vibrancy ? 0.16 : 0.08))
+                                            : 0
+                                    ),
+                                    lineWidth: panelMaterialMode == .liquidGlass ? 0.9 : 0.75
                                 )
                         }
                     }
@@ -933,6 +956,12 @@ struct NotchPanelView: View {
             }
             .onChange(of: rightWingWidth) { _, _ in
                 syncIslandMetricsToAppState()
+            }
+            .onChange(of: panelMaterialModeRaw) { _, _ in
+                syncIslandMetricsToAppState(animated: false)
+            }
+            .onChange(of: panelOpacity) { _, _ in
+                syncIslandMetricsToAppState(animated: false)
             }
             .offset(y: curtainOffset)
             .opacity(curtainOpacity)
@@ -5551,10 +5580,14 @@ private struct SessionCard: View {
         .padding(.horizontal, 6)
     }
 
-    /// Character + subagent icons.
+    /// Character + compact thinking indicator + subagent icons.
     private var mascotColumn: some View {
         VStack(spacing: 3) {
             MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 32, animate: session.effectiveDisplayStatus != .idle)
+            if showToolStatus && liveRow == .thinking {
+                TypingIndicator(fontSize: max(9, fontSize - 2), label: L10n.shared["typing_thinking"])
+                    .fixedSize(horizontal: true, vertical: false)
+            }
             if showAgentDetails && !session.subagents.isEmpty {
                 let sorted = session.subagents.values.sorted { $0.startTime < $1.startTime }
                 // Grid: 4 per row, 8px icons
@@ -5766,9 +5799,9 @@ private struct SessionCard: View {
                 }
             }
         case .thinking:
-            if showToolStatus {
-                TypingIndicator(fontSize: fontSize, label: L10n.shared["typing_thinking"])
-            }
+            // Rendered compactly beneath the left mascot icon in `mascotColumn`
+            // so active thinking cards save an entire vertical text line.
+            EmptyView()
         }
     }
 
