@@ -63,16 +63,16 @@ public sealed class SessionStatusTextConverter : IValueConverter
         if (collapsed)
             return value switch
             {
-                null => "CAIRN 0",
+                null => "ORIM 0",
                 SessionSnapshot { Error: { Length: > 0 } error } => error,
                 SessionSnapshot { State: SessionState.WaitingForPermission } => "waiting for approval_",
                 SessionSnapshot { State: SessionState.WaitingForAnswer } => "waiting for answer_",
                 SessionSnapshot { LastMessage: { Length: > 0 } message } => message,
-                _ => "CAIRN 1"
+                _ => "ORIM 1"
             };
         return value switch
         {
-            null => "CAIRN 0",
+            null => "ORIM 0",
             SessionSnapshot { Error: { Length: > 0 } error } => error,
             SessionSnapshot { State: SessionState.WaitingForPermission } => "waiting for approval_",
             SessionSnapshot { State: SessionState.WaitingForAnswer } => "waiting for answer_",

@@ -1,26 +1,26 @@
 <div align="center">
 
-<img src="docs/assets/logo.png" width="92" height="92" alt="Cairn Logo" />
+<img src="docs/assets/logo.png" width="92" height="92" alt="Orim Island Logo" />
 
-# Cairn
+# Orim Island
 
 **在 Mac 刘海与 Windows 屏幕边缘统一管理你的 AI 编程对话。**
 
 实时查看各 Agent 运行状态、折叠查看子 Agent 与分支树、跟踪任务清单进度，并直接在面板内完成工具审批与问题回复，无需频繁切回终端或编辑器。
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [下载 Releases](https://github.com/can-mrjin/Cairn/releases) · [Windows 版文档](windows/README.zh-CN.md) · [更新日志](CHANGELOG.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [下载 Releases](https://github.com/can-mrjin/Orim-Island/releases) · [Windows 版文档](windows/README.zh-CN.md) · [更新日志](CHANGELOG.md)
 
 <br />
 
-<img src="docs/images/readme-hero-zh.png" width="840" alt="Cairn macOS 会话中心" />
+<img src="docs/images/readme-hero-zh.png" width="840" alt="Orim Island macOS 会话中心" />
 
 </div>
 
 ---
 
-## 为什么做 Cairn？
+## 为什么做 Orim Island？
 
-当你同时在终端、IDE 和桌面端运行多个 AI 编程 Agent 时，只是为了看一眼“写完没有”或“是不是卡在命令授权了”，就得来回切换窗口。**Cairn** 把 MacBook 刘海（以及 Windows 屏幕边缘）变成一个安静、克制、信息密度恰到好处的本地状态中心。
+当你同时在终端、IDE 和桌面端运行多个 AI 编程 Agent 时，只是为了看一眼“写完没有”或“是不是卡在命令授权了”，就得来回切换窗口。**Orim Island** 把 MacBook 刘海（以及 Windows 屏幕边缘）变成一个安静、克制、信息密度恰到好处的本地状态中心。
 
 ---
 
@@ -80,13 +80,13 @@
 
 ---
 
-## Windows 客户端（`Cairn for Windows`）
+## Windows 客户端（`Orim Island for Windows`）
 
 仓库 [`windows/`](windows/README.zh-CN.md) 目录同时提供原生 **Windows 10 / 11 (x64)** WPF 客户端，支持多显示器四边贴靠、全局快捷键、Codex Desktop 线程跳转、Antigravity 事件标准化以及 GitHub Releases 更新检查（含 Beta 通道开关）。
 
 <div align="center">
-  <img src="windows/docs/images/big.png" width="680" alt="Cairn for Windows 展开界面" /><br />
-  <img src="windows/docs/images/small.png" width="320" alt="Cairn for Windows 收起状态条" />
+  <img src="windows/docs/images/big.png" width="680" alt="Orim Island for Windows 展开界面" /><br />
+  <img src="windows/docs/images/small.png" width="320" alt="Orim Island for Windows 收起状态条" />
 </div>
 
 Windows 端的安装、快捷键与源码构建请见 [windows/README.zh-CN.md](windows/README.zh-CN.md)。
@@ -97,11 +97,11 @@ Windows 端的安装、快捷键与源码构建请见 [windows/README.zh-CN.md](
 
 ### macOS 直接下载
 
-1. 前往 [GitHub Releases](https://github.com/can-mrjin/Cairn/releases) 下载最新 `Cairn.dmg`（macOS 14+，Apple Silicon）。
-2. 将 `Cairn.app` 拖入 `/Applications`。
+1. 前往 [GitHub Releases](https://github.com/can-mrjin/Orim-Island/releases) 下载最新 `Orim-Island.dmg`（macOS 14+，Apple Silicon）。
+2. 将 `Orim Island.app` 拖入 `/Applications`。
 3. 首次打开如遇系统未公证拦截，在终端执行：
    ```bash
-   xattr -cr /Applications/Cairn.app
+   xattr -cr /Applications/Orim Island.app
    ```
 4. 打开应用后，在「设置」中按需开启对应工具的 Hook 即可。
 
@@ -110,8 +110,8 @@ Windows 端的安装、快捷键与源码构建请见 [windows/README.zh-CN.md](
 需要 macOS 14+ 与 Xcode / Swift 5.9+：
 
 ```bash
-git clone https://github.com/can-mrjin/Cairn.git
-cd Cairn
+git clone https://github.com/can-mrjin/Orim-Island.git
+cd Orim Island
 swift build
 ```
 
@@ -123,7 +123,7 @@ swift build
 
 ### Windows
 
-前往 [GitHub Releases](https://github.com/can-mrjin/Cairn/releases) 或 GitHub Actions 的 `cairn-windows` 产物下载 `Cairn-Windows-<version>-win-x64.zip`（需安装 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)）。详细步骤见 [windows/README.zh-CN.md](windows/README.zh-CN.md)。
+前往 [GitHub Releases](https://github.com/can-mrjin/Orim-Island/releases) 或 GitHub Actions 的 `orim-island-windows` 产物下载 `Orim-Island-Windows-<version>-win-x64.zip`（需安装 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)）。详细步骤见 [windows/README.zh-CN.md](windows/README.zh-CN.md)。
 
 ---
 

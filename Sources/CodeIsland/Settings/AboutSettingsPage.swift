@@ -23,7 +23,7 @@ struct AboutPage: View {
                         AppLogoView(size: 96)
 
                         VStack(spacing: 6) {
-                            Text("Cairn")
+                            Text("Orim Island")
                                 .font(.system(size: 24, weight: .bold))
                             FlowValuePill(text: "Version \(AppVersion.current)")
                         }

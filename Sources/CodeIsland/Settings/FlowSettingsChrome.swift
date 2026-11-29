@@ -338,7 +338,7 @@ struct FlowSettingsSliderRow: View {
     }
 }
 
-// MARK: - App Logo (Cairn Artwork)
+// MARK: - App Logo (Orim Island Artwork)
 
 struct AppLogoView: View {
     var size: CGFloat = 100
@@ -346,7 +346,7 @@ struct AppLogoView: View {
 
     private static let cachedLogoImage: NSImage? = {
         guard let url = Bundle.appModule.url(
-            forResource: "CairnLogo",
+            forResource: "Orim IslandLogo",
             withExtension: "png",
             subdirectory: "Resources"
         ) else { return nil }

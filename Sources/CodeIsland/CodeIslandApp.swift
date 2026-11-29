@@ -1,7 +1,7 @@
 import AppKit
 
 /// Pure AppKit entry point. Avoids SwiftUI's implicit `Settings { EmptyView() }`
-/// scene, which macOS can materialize as a blank "Cairn Settings" window on
+/// scene, which macOS can materialize as a blank "Orim Island Settings" window on
 /// launch, reopen, or state restoration.
 @main
 @MainActor

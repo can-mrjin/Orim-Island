@@ -9,7 +9,7 @@ if [ -d /Applications/Xcode.app/Contents/Developer ]; then
     export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 
-APP_NAME="Cairn"
+APP_NAME="Orim Island"
 EXECUTABLE_TARGET="CodeIsland"
 BUILD_DIR=".build/release"
 APP_BUNDLE="$BUILD_DIR/$APP_NAME.app"
@@ -131,7 +131,7 @@ build_mac() {
 
     if [ "$NOTARIZE" = true ] && [[ "$SIGN_ID" == *"Developer ID"* ]]; then
         echo "Creating ZIP for notarization..."
-        ZIP_PATH="$BUILD_DIR/$APP_NAME.zip"
+        ZIP_PATH="$BUILD_DIR/Orim-Island.zip"
         ditto -c -k --keepParent "$APP_BUNDLE" "$ZIP_PATH"
 
         echo "Submitting for notarization..."
@@ -146,7 +146,7 @@ build_mac() {
         rm -f "$ZIP_PATH"
 
         echo "Creating DMG..."
-        DMG_PATH="$BUILD_DIR/$APP_NAME.dmg"
+        DMG_PATH="$BUILD_DIR/Orim-Island.dmg"
         rm -f "$DMG_PATH"
         if command -v create-dmg >/dev/null 2>&1; then
             create-dmg \

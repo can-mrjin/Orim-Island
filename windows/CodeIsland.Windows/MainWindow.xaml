@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:CodeIsland.Windows"
         xmlns:core="clr-namespace:CodeIsland.Core;assembly=CodeIsland.Core"
-        Title="Cairn" Width="780" SizeToContent="Height" MaxHeight="860"
+        Title="Orim Island" Width="780" SizeToContent="Height" MaxHeight="860"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         Topmost="True" ShowInTaskbar="False" ResizeMode="NoResize"
         WindowStartupLocation="Manual" FontFamily="Cascadia Mono, Consolas"
@@ -128,7 +128,7 @@
                 <Grid Grid.Row="2">
                     <StackPanel HorizontalAlignment="Center" Margin="0,28,0,20">
                         <StackPanel.Style><Style TargetType="StackPanel"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding IsIdle}" Value="True"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></StackPanel.Style>
-                        <TextBlock Text="CAIRN 0" Foreground="#FFE0E0E2" FontWeight="Bold" FontSize="18" HorizontalAlignment="Center"/>
+                        <TextBlock Text="ORIM 0" Foreground="#FFE0E0E2" FontWeight="Bold" FontSize="18" HorizontalAlignment="Center"/>
                         <TextBlock Text="{DynamicResource IdleText}" Foreground="#FF76767C" FontSize="13" HorizontalAlignment="Center" Margin="0,7,0,0"/>
                     </StackPanel>
                     <ScrollViewer MaxHeight="720" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,8,0,0">

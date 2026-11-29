@@ -139,26 +139,26 @@ jobs:
 
       - name: Verify ARM64 app binary
         run: |
-          APP_ARCHS="$(lipo -archs .build/dmg-staging/Cairn.app/Contents/MacOS/Cairn)"
-          HELPER_ARCHS="$(lipo -archs .build/dmg-staging/Cairn.app/Contents/Helpers/codeisland-bridge)"
-          SPARKLE_ARCHS="$(lipo -archs .build/dmg-staging/Cairn.app/Contents/Frameworks/Sparkle.framework/Sparkle)"
+          APP_ARCHS="$(lipo -archs ".build/dmg-staging/Orim Island.app/Contents/MacOS/Orim Island")"
+          HELPER_ARCHS="$(lipo -archs ".build/dmg-staging/Orim Island.app/Contents/Helpers/codeisland-bridge")"
+          SPARKLE_ARCHS="$(lipo -archs ".build/dmg-staging/Orim Island.app/Contents/Frameworks/Sparkle.framework/Sparkle")"
           test "$APP_ARCHS" = "arm64"
           test "$HELPER_ARCHS" = "arm64"
           test "$SPARKLE_ARCHS" = "arm64"
-          test -s .build/dmg-staging/Cairn.app/Contents/Resources/AppIcon.icns
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' .build/dmg-staging/Cairn.app/Contents/Info.plist)" = "AppIcon"
-          codesign --verify --deep --strict --verbose=2 .build/dmg-staging/Cairn.app
-          ls -lh .build/Cairn.dmg
+          test -s ".build/dmg-staging/Orim Island.app/Contents/Resources/AppIcon.icns"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' ".build/dmg-staging/Orim Island.app/Contents/Info.plist")" = "AppIcon"
+          codesign --verify --deep --strict --verbose=2 ".build/dmg-staging/Orim Island.app"
+          ls -lh .build/Orim-Island.dmg
 
       - name: Verify notarized app launch policy
         if: ${{ inputs.sign_and_notarize }}
         run: |
-          spctl --assess --type execute --verbose=4 .build/dmg-staging/Cairn.app
-          xcrun stapler validate .build/Cairn.dmg
+          spctl --assess --type execute --verbose=4 ".build/dmg-staging/Orim Island.app"
+          xcrun stapler validate .build/Orim-Island.dmg
 
       - name: Upload DMG artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Cairn-macos-arm64-dmg
-          path: .build/Cairn.dmg
+          name: Orim-Island-macos-arm64-dmg
+          path: .build/Orim-Island.dmg
           if-no-files-found: error

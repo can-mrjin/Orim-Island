@@ -90,11 +90,11 @@ public partial class SettingsWindow : Window
     }
     private static readonly IReadOnlyDictionary<string, string> Chinese = new Dictionary<string, string>(StringComparer.Ordinal)
     {
-        ["CAIRN / SETTINGS"] = "CAIRN / 设置", ["GENERAL"] = "常规", ["BEHAVIOR"] = "行为", ["APPEARANCE"] = "外观", ["SOUND"] = "声音", ["HOOKS"] = "挂钩", ["SHORTCUTS"] = "快捷键", ["ABOUT"] = "关于",
-        ["LANGUAGE"] = "语言", ["DISPLAY"] = "显示", ["System"] = "系统", ["Simplified Chinese"] = "简体中文", ["English"] = "英语", ["Launch Cairn when I sign in"] = "登录时启动 Cairn", ["Primary display"] = "主显示器", ["Display under cursor"] = "光标所在显示器", ["Settings are stored in your roaming AppData folder."] = "设置保存在漫游 AppData 文件夹中。",
+        ["ORIM ISLAND / SETTINGS"] = "ORIM ISLAND / 设置", ["GENERAL"] = "常规", ["BEHAVIOR"] = "行为", ["APPEARANCE"] = "外观", ["SOUND"] = "声音", ["HOOKS"] = "挂钩", ["SHORTCUTS"] = "快捷键", ["ABOUT"] = "关于",
+        ["LANGUAGE"] = "语言", ["DISPLAY"] = "显示", ["System"] = "系统", ["Simplified Chinese"] = "简体中文", ["English"] = "英语", ["Launch Orim Island when I sign in"] = "登录时启动 Orim Island", ["Primary display"] = "主显示器", ["Display under cursor"] = "光标所在显示器", ["Settings are stored in your roaming AppData folder."] = "设置保存在漫游 AppData 文件夹中。",
         ["SESSION CLEANUP (MINUTES)"] = "会话清理时间（分钟）", ["Hide panel in full-screen applications"] = "在全屏应用中隐藏面板", ["Inactive sessions are removed automatically after this period."] = "非活动会话将在此时间后自动移除。", ["Maximum visible sessions"] = "最大可见会话数", ["Event history limit"] = "事件历史记录上限",
         ["Play sounds for session events"] = "为会话事件播放声音", ["Sounds are played for start, approval, completion and error events."] = "在开始、审批、完成和错误事件发生时播放声音。", ["REFRESH"] = "刷新", ["TOOL"] = "工具", ["EXE"] = "程序", ["HOOK"] = "挂钩", ["HEALTH"] = "健康状态", ["STATUS"] = "状态", ["ACTIONS"] = "操作", ["INSTALL"] = "安装", ["REPAIR"] = "修复", ["REMOVE"] = "移除",
-        ["Toggle panel"] = "显示或隐藏面板", ["Approve request"] = "批准请求", ["Deny request"] = "拒绝请求", ["Format: Ctrl+Shift+I, Alt+Shift+A, or Win+Ctrl+D"] = "格式：Ctrl+Shift+I、Alt+Shift+A 或 Win+Ctrl+D", ["CAIRN FOR WINDOWS"] = "CAIRN WINDOWS 版", ["Real-time AI coding agent status panel."] = "实时 AI 编程代理状态面板。",
+        ["Toggle panel"] = "显示或隐藏面板", ["Approve request"] = "批准请求", ["Deny request"] = "拒绝请求", ["Format: Ctrl+Shift+I, Alt+Shift+A, or Win+Ctrl+D"] = "格式：Ctrl+Shift+I、Alt+Shift+A 或 Win+Ctrl+D", ["ORIM ISLAND FOR WINDOWS"] = "ORIM ISLAND WINDOWS 版", ["Real-time AI coding agent status panel."] = "实时 AI 编程代理状态面板。",
         ["Automatically check for updates"] = "自动检查更新", ["Receive Beta updates"] = "接收 Beta 测试版更新", ["CHECK FOR UPDATES"] = "立即检查更新", ["DOWNLOAD UPDATE"] = "下载新版本", ["GNU GPL v3.0"] = "GNU GPL v3.0 开源协议",
         ["IMPORT"] = "导入", ["EXPORT"] = "导出", ["DEFAULTS"] = "恢复默认值", ["CANCEL"] = "取消", ["SAVE"] = "保存", ["Minimize"] = "最小化", ["Close"] = "关闭", ["Shortcuts are not registered yet."] = "快捷键尚未注册。", ["Shortcuts are unavailable."] = "快捷键不可用。"
     };
@@ -111,7 +111,7 @@ public partial class SettingsWindow : Window
 
     private void RefreshAllLanguage()
     {
-        Title = IsChinese ? "Cairn 设置" : "Cairn Settings";
+        Title = IsChinese ? "Orim Island 设置" : "Orim Island Settings";
         AboutVersionText.Text = IsChinese ? $"版本 {UpdateService.CurrentVersion}" : $"Version {UpdateService.CurrentVersion}";
         foreach (var element in FindLogicalChildren<FrameworkElement>(this))
         {
@@ -207,7 +207,7 @@ public partial class SettingsWindow : Window
 
     private void OnImport(object sender, RoutedEventArgs e)
     {
-        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = Text("Cairn settings (*.json)|*.json|All files (*.*)|*.*", "Cairn 设置 (*.json)|*.json|所有文件 (*.*)|*.*") };
+        var dialog = new Microsoft.Win32.OpenFileDialog { Filter = Text("Orim Island settings (*.json)|*.json|All files (*.*)|*.*", "Orim Island 设置 (*.json)|*.json|所有文件 (*.*)|*.*") };
         if (dialog.ShowDialog(this) != true) return;
         try
         {
@@ -225,8 +225,8 @@ public partial class SettingsWindow : Window
     {
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
-            Filter = Text("Cairn settings (*.json)|*.json", "Cairn 设置 (*.json)|*.json"),
-            FileName = "cairn-settings.json",
+            Filter = Text("Orim Island settings (*.json)|*.json", "Orim Island 设置 (*.json)|*.json"),
+            FileName = "orim-island-settings.json",
             DefaultExt = ".json"
         };
         if (dialog.ShowDialog(this) != true) return;
@@ -328,13 +328,13 @@ public partial class SettingsWindow : Window
             _latestReleaseUrl = result.ReleaseUrl;
             OpenReleaseButton.Visibility = Visibility.Visible;
             UpdateStatusText.Text = Text(
-                $"Cairn {result.LatestVersion} is available (current: {UpdateService.CurrentVersion}).",
-                $"发现新版本 Cairn {result.LatestVersion}（当前版本：{UpdateService.CurrentVersion}）。");
+                $"Orim Island {result.LatestVersion} is available (current: {UpdateService.CurrentVersion}).",
+                $"发现新版本 Orim Island {result.LatestVersion}（当前版本：{UpdateService.CurrentVersion}）。");
             return;
         }
         UpdateStatusText.Text = Text(
-            $"Cairn {UpdateService.CurrentVersion} is up to date.",
-            $"Cairn {UpdateService.CurrentVersion} 已是最新版本。");
+            $"Orim Island {UpdateService.CurrentVersion} is up to date.",
+            $"Orim Island {UpdateService.CurrentVersion} 已是最新版本。");
     }
 
     private void OnOpenRelease(object sender, RoutedEventArgs e)

@@ -1,16 +1,16 @@
-# Cairn for Windows
+# Orim Island for Windows
 
-面向 Windows 的实时 AI 编程智能体状态面板，隶属于 [can-mrjin/Cairn](https://github.com/can-mrjin/Cairn)，改编自 [wxtsky/CodeIsland](https://github.com/wxtsky/CodeIsland)。
+面向 Windows 的实时 AI 编程智能体状态面板，隶属于 [can-mrjin/Orim-Island](https://github.com/can-mrjin/Orim-Island)，改编自 [wxtsky/CodeIsland](https://github.com/wxtsky/CodeIsland)。
 
 [安装](#安装) · [功能](#功能) · [支持的工具](#支持的工具) · [源码构建](#源码构建) · [English](README.md)
 
 ---
 
-![Cairn for Windows 展开界面](docs/images/big.png)
+![Orim Island for Windows 展开界面](docs/images/big.png)
 
-## Cairn for Windows 是什么？
+## Orim Island for Windows 是什么？
 
-Cairn for Windows 是一款置顶显示的紧凑型 AI 编程智能体状态面板。它能够展示正在运行的会话、工具调用、权限申请、智能体提问、完成状态和错误信息，减少在终端、IDE 与 AI 桌面应用之间反复切换的操作。
+Orim Island for Windows 是一款置顶显示的紧凑型 AI 编程智能体状态面板。它能够展示正在运行的会话、工具调用、权限申请、智能体提问、完成状态和错误信息，减少在终端、IDE 与 AI 桌面应用之间反复切换的操作。
 
 软件采用纯黑色像素风 Windows 灵动岛界面。双击可以在完整会话列表与极简状态条之间切换，也可以将界面拖到任意屏幕边缘，或在多个显示器之间移动。当收到权限申请或提问事件时，缩小界面会自动展开，避免遗漏重要交互。
 
@@ -56,12 +56,12 @@ Cairn for Windows 是一款置顶显示的紧凑型 AI 编程智能体状态面�
 
 ### 使用发布包
 
-1. 从 [GitHub Releases](https://github.com/can-mrjin/Cairn/releases) 或 GitHub Actions 的 `cairn-windows` 产物中下载 `Cairn-Windows-<version>-win-x64.zip`。
+1. 从 [GitHub Releases](https://github.com/can-mrjin/Orim-Island/releases) 或 GitHub Actions 的 `orim-island-windows` 产物中下载 `Orim-Island-Windows-<version>-win-x64.zip`。
 2. 将 ZIP 完整解压到固定目录。
 3. 运行 `CodeIsland.Windows.exe`。
 4. 打开 **设置 → 挂钩 (Hooks)**，为检测到的工具安装或修复 Hook。
 
-> 不能只复制 EXE。Cairn for Windows 使用依赖框架的发布方式，运行时还需要同目录中的 DLL、运行时配置、`CodeIsland.Bridge.exe`、图标和 GIF 资源。
+> 不能只复制 EXE。Orim Island for Windows 使用依赖框架的发布方式，运行时还需要同目录中的 DLL、运行时配置、`CodeIsland.Bridge.exe`、图标和 GIF 资源。
 
 ### 系统要求
 
@@ -75,7 +75,7 @@ Cairn for Windows 是一款置顶显示的紧凑型 AI 编程智能体状态面�
 
 ```text
 AI 编程工具
-    → Cairn Hook 或 Codex JSONL 会话记录
+    → Orim Island Hook 或 Codex JSONL 会话记录
     → CodeIsland.Bridge
     → 当前用户专属的 Windows 命名管道
     → CodeIsland.Windows
@@ -113,8 +113,8 @@ Codex Desktop 还支持实时会话记录恢复。即使没有传统 CLI Hook，
 需要安装 `global.json` 指定的 .NET 8 SDK。
 
 ```powershell
-git clone https://github.com/can-mrjin/Cairn.git
-cd Cairn\windows
+git clone https://github.com/can-mrjin/Orim-Island.git
+cd Orim Island\windows
 dotnet build CodeIsland.Windows.sln -c Release
 dotnet run --project CodeIsland.Windows\CodeIsland.Windows.csproj
 ```
@@ -132,7 +132,7 @@ dotnet run --project CodeIsland.Windows.Smoke\CodeIsland.Windows.Smoke.csproj -c
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1
 ```
 
-生成的发布包（`Cairn-Windows-<version>-win-x64.zip`）和 SHA-256 清单（`release-manifest.json`）位于 `artifacts/`。
+生成的发布包（`Orim-Island-Windows-<version>-win-x64.zip`）和 SHA-256 清单（`release-manifest.json`）位于 `artifacts/`。
 
 ## 项目结构
 

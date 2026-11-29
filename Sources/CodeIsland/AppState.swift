@@ -703,6 +703,12 @@ final class AppState {
                 continue
             }
             guard processMonitor.isWatching(key) else { continue }
+            // Fast-path: skip main-thread disk stat() until the session has actually
+            // been silent long enough to be eligible for a settle decision.
+            let minElapsedForStat = session.isNativeAppMode && session.source != "google-antigravity"
+                ? codexTerminalTurnSettleTime
+                : monitoredThinkingTimeout
+            guard elapsed >= minElapsedForStat else { continue }
             // Keep active if the local transcript file was just written to (streaming thought/reply).
             if !session.isRemote,
                let transcriptPath = session.transcriptPath, !transcriptPath.isEmpty,

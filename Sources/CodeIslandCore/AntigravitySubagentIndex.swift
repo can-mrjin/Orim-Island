@@ -101,11 +101,12 @@ public enum AntigravitySubagentIndex {
             return nil
         }
 
+        let decoder = JSONDecoder()
         var earliestMatch: (timestamp: String, parentId: String)?
         for entry in entries.sorted() where entry.hasSuffix(".json") && entry != "read.json" {
             let path = "\(messagesDir)/\(entry)"
             guard let data = try? Data(contentsOf: URL(fileURLWithPath: path)),
-                  let record = try? JSONDecoder().decode(SubagentMessageRecord.self, from: data) else {
+                  let record = try? decoder.decode(SubagentMessageRecord.self, from: data) else {
                 continue
             }
             guard record.renderDetails?.messageTitle?.trimmingCharacters(in: .whitespacesAndNewlines) == "Message from Parent Agent" else {

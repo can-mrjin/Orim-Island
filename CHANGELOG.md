@@ -1,8 +1,18 @@
 # Changelog
 
-All notable changes to Cairn are documented in this file.
+All notable changes to Orim Island are documented in this file.
 
-Cairn is built on the MIT-licensed foundation of [wxtsky/CodeIsland](https://github.com/wxtsky/CodeIsland).
+Orim Island is built on the MIT-licensed foundation of [wxtsky/CodeIsland](https://github.com/wxtsky/CodeIsland).
+
+## [v1.2.2] - 2026-11-29
+
+### English
+- **Rebranded to Orim Island**: Adopted the unique brand name **Orim Island** (`Orim Island.app`, `Orim-Island.dmg`, `Orim-Island-Windows-1.2.2-win-x64.zip`, `com.orimisland.app`, `can-mrjin/Orim-Island`), with automatic one-time preference migration from both `com.cairn.app` and `com.flowisland.app`.
+- **Performance Optimizations**: Cached thread-safe `ISO8601DateFormatter` and `DateFormatter` instances in session/process discovery, skipped redundant main-thread `stat()` calls on active transcripts during 3-second idle sweeps, and reused `JSONDecoder` during Antigravity subagent message indexing.
+
+### 中文
+- **品牌焕新为 Orim Island**：正式启用独一无二的新品牌名 **Orim Island**（`Orim Island.app`、`Orim-Island.dmg`、`Orim-Island-Windows-1.2.2-win-x64.zip`、`com.orimisland.app`、`can-mrjin/Orim-Island`），并自动一次性迁移原`com.cairn.app`与`com.flowisland.app`本地偏好设置。
+- **性能优化**：为会话与进程发现缓存线程安全的`ISO8601DateFormatter`与`DateFormatter`实例，在3秒空闲巡检中跳过未达阈值的活跃会话主线程磁盘`stat()`调用，并在Antigravity子代理消息索引循环中复用`JSONDecoder`。
 
 ## [v1.2.1] - 2026-11-27
 

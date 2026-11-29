@@ -1,26 +1,26 @@
 <div align="center">
 
-<img src="docs/assets/logo.png" width="92" height="92" alt="Cairn Logo" />
+<img src="docs/assets/logo.png" width="92" height="92" alt="Orim Island Logo" />
 
-# Cairn
+# Orim Island
 
 **A minimalist macOS notch & Windows edge-island hub for your AI coding agents.**
 
 Monitor live agent states, inspect subagent & fork trees, track task checklists, approve tool calls, and answer questions — without leaving your current window.
 
-[English](README.md) · [简体中文](README.zh-CN.md) · [Releases](https://github.com/can-mrjin/Cairn/releases) · [Windows Client](windows/README.md) · [Changelog](CHANGELOG.md)
+[English](README.md) · [简体中文](README.zh-CN.md) · [Releases](https://github.com/can-mrjin/Orim-Island/releases) · [Windows Client](windows/README.md) · [Changelog](CHANGELOG.md)
 
 <br />
 
-<img src="docs/images/readme-hero.png" width="840" alt="Cairn macOS Session Hub" />
+<img src="docs/images/readme-hero.png" width="840" alt="Orim Island macOS Session Hub" />
 
 </div>
 
 ---
 
-## Why Cairn?
+## Why Orim Island?
 
-When you run multiple AI coding agents in parallel across terminals, IDEs, and desktop apps, switching windows just to check whether a task finished — or whether an agent is blocked on a shell approval — breaks your flow. **Cairn** turns the MacBook notch (and any Windows monitor edge) into a calm, zero-noise command center.
+When you run multiple AI coding agents in parallel across terminals, IDEs, and desktop apps, switching windows just to check whether a task finished — or whether an agent is blocked on a shell approval — breaks your flow. **Orim Island** turns the MacBook notch (and any Windows monitor edge) into a calm, zero-noise command center.
 
 ---
 
@@ -66,7 +66,7 @@ Approve, deny, or respond to agent prompts directly from the notch without switc
 
 ## Supported Agents
 
-Cairn ships with pixel-art mascots and local hook / transcript integrations for 30+ AI coding tools:
+Orim Island ships with pixel-art mascots and local hook / transcript integrations for 30+ AI coding tools:
 
 | Mascot | Agent | Integration | Mascot | Agent | Integration |
 | :---: | --- | --- | :---: | --- | --- |
@@ -80,13 +80,13 @@ Cairn ships with pixel-art mascots and local hook / transcript integrations for 
 
 ---
 
-## Windows Client (`Cairn for Windows`)
+## Windows Client (`Orim Island for Windows`)
 
-Cairn also includes a native WPF client for **Windows 10 / 11 (x64)** in [`windows/`](windows/README.md), featuring edge docking across multiple monitors, global shortcuts, Codex Desktop thread jumping, Antigravity event normalization, and GitHub Releases update checking (with Beta channel support).
+Orim Island also includes a native WPF client for **Windows 10 / 11 (x64)** in [`windows/`](windows/README.md), featuring edge docking across multiple monitors, global shortcuts, Codex Desktop thread jumping, Antigravity event normalization, and GitHub Releases update checking (with Beta channel support).
 
 <div align="center">
-  <img src="windows/docs/images/big.png" width="680" alt="Cairn for Windows Expanded Panel" /><br />
-  <img src="windows/docs/images/small.png" width="320" alt="Cairn for Windows Collapsed Strip" />
+  <img src="windows/docs/images/big.png" width="680" alt="Orim Island for Windows Expanded Panel" /><br />
+  <img src="windows/docs/images/small.png" width="320" alt="Orim Island for Windows Collapsed Strip" />
 </div>
 
 See [windows/README.md](windows/README.md) for Windows installation, shortcuts, and build instructions.
@@ -97,21 +97,21 @@ See [windows/README.md](windows/README.md) for Windows installation, shortcuts, 
 
 ### macOS (Download)
 
-1. Download `Cairn.dmg` from [GitHub Releases](https://github.com/can-mrjin/Cairn/releases) (macOS 14+, Apple Silicon).
-2. Drag `Cairn.app` into `/Applications`.
+1. Download `Orim-Island.dmg` from [GitHub Releases](https://github.com/can-mrjin/Orim-Island/releases) (macOS 14+, Apple Silicon).
+2. Drag `Orim Island.app` into `/Applications`.
 3. If macOS Gatekeeper blocks first launch on an unnotarized build, run:
    ```bash
-   xattr -cr /Applications/Cairn.app
+   xattr -cr /Applications/Orim Island.app
    ```
-4. Launch Cairn and enable the hooks for your agents in **Settings**.
+4. Launch Orim Island and enable the hooks for your agents in **Settings**.
 
 ### macOS (Build from Source)
 
 Requires macOS 14+ and Xcode / Swift 5.9+:
 
 ```bash
-git clone https://github.com/can-mrjin/Cairn.git
-cd Cairn
+git clone https://github.com/can-mrjin/Orim-Island.git
+cd Orim Island
 swift build
 ```
 
@@ -123,7 +123,7 @@ To build a standalone `.app` bundle:
 
 ### Windows
 
-Download `Cairn-Windows-<version>-win-x64.zip` from [GitHub Releases](https://github.com/can-mrjin/Cairn/releases) or the `cairn-windows` GitHub Actions artifact (requires [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)). Full guide in [windows/README.md](windows/README.md).
+Download `Orim-Island-Windows-<version>-win-x64.zip` from [GitHub Releases](https://github.com/can-mrjin/Orim-Island/releases) or the `orim-island-windows` GitHub Actions artifact (requires [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0)). Full guide in [windows/README.md](windows/README.md).
 
 ---
 

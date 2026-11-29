@@ -311,15 +311,24 @@ enum SessionDiscovery {
         return String(data: data, encoding: .utf8)
     }
 
+    private static let isoFormatterLock = NSLock()
+    private static let fractionalISOFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let plainISOFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
     static func parseISO8601Timestamp(_ value: String) -> Date? {
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: value) {
+        isoFormatterLock.lock()
+        defer { isoFormatterLock.unlock() }
+        if let date = fractionalISOFormatter.date(from: value) {
             return date
         }
-
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: value)
+        return plainISOFormatter.date(from: value)
     }
 }

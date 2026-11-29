@@ -48,7 +48,7 @@ jobs:
           if (-not (Test-Path artifacts/staging/CodeIsland.Bridge.exe)) { throw "Bridge executable missing" }
       - uses: actions/upload-artifact@v4
         with:
-          name: cairn-windows
+          name: orim-island-windows
           path: |
             windows/artifacts/*.zip
             windows/artifacts/release-manifest.json

@@ -105,7 +105,7 @@ public partial class App : Application
         {
             Icon = _appIcon,
             Visible = true,
-            Text = "Cairn"
+            Text = "Orim Island"
         };
         RebuildTrayMenu();
         _tray.DoubleClick += (_, _) => ShowPanel();
@@ -124,9 +124,9 @@ public partial class App : Application
             if (_tray is null) return;
             var zh = L10n.ResolveLanguage(_settings.Language) == "zh-CN";
             var text = zh
-                ? $"发现新版本 Cairn {result.LatestVersion}，可在设置 → 关于中下载。"
-                : $"Cairn {result.LatestVersion} is available. Open Settings → About to download.";
-            _tray.ShowBalloonTip(5000, "Cairn", text, System.Windows.Forms.ToolTipIcon.Info);
+                ? $"发现新版本 Orim Island {result.LatestVersion}，可在设置 → 关于中下载。"
+                : $"Orim Island {result.LatestVersion} is available. Open Settings → About to download.";
+            _tray.ShowBalloonTip(5000, "Orim Island", text, System.Windows.Forms.ToolTipIcon.Info);
         });
     }
 
@@ -155,8 +155,8 @@ public partial class App : Application
     {
         var dialog = new Microsoft.Win32.SaveFileDialog
         {
-            Filter = "Cairn diagnostics (*.zip)|*.zip",
-            FileName = $"cairn-diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.zip",
+            Filter = "Orim Island diagnostics (*.zip)|*.zip",
+            FileName = $"orim-island-diagnostics-{DateTime.Now:yyyyMMdd-HHmmss}.zip",
             DefaultExt = ".zip"
         };
         if (dialog.ShowDialog() != true) return;
@@ -168,7 +168,7 @@ public partial class App : Application
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             _logger.Error("Diagnostics export failed", ex);
-            System.Windows.MessageBox.Show(ex.Message, "Cairn", MessageBoxButton.OK, MessageBoxImage.Error);
+            System.Windows.MessageBox.Show(ex.Message, "Orim Island", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
