@@ -34,6 +34,7 @@ struct AppearancePage: View {
     @AppStorage(SettingsKey.customNotchHeight) private var customNotchHeight = SettingsDefaults.customNotchHeight
     @AppStorage(SettingsKey.notchAnimationSpeed) private var notchAnimationSpeed = SettingsDefaults.notchAnimationSpeed
     @AppStorage(SettingsKey.panelMaterialMode) private var panelMaterialModeRaw = SettingsDefaults.panelMaterialMode
+    @AppStorage(SettingsKey.preferredGlassMaterial) private var preferredGlassMaterialRaw = SettingsDefaults.preferredGlassMaterial
     @AppStorage(SettingsKey.panelOpacity) private var panelOpacity = SettingsDefaults.panelOpacity
     @AppStorage(SettingsKey.panelAccentTheme) private var panelAccentThemeRaw = SettingsDefaults.panelAccentTheme
     @AppStorage(SettingsKey.displayChoice) private var displayChoice = SettingsDefaults.displayChoice
@@ -62,7 +63,48 @@ struct AppearancePage: View {
     private var panelMaterialModeBinding: Binding<PanelMaterialMode> {
         Binding(
             get: { PanelMaterialMode(storedValue: panelMaterialModeRaw) },
-            set: { panelMaterialModeRaw = $0.rawValue }
+            set: { newMode in
+                panelMaterialModeRaw = newMode.rawValue
+                if newMode.isGlassSurface {
+                    preferredGlassMaterialRaw = newMode.rawValue
+                }
+            }
+        )
+    }
+
+    private var preferredGlassMode: PanelMaterialMode {
+        let parsed = PanelMaterialMode(storedValue: preferredGlassMaterialRaw)
+        return parsed.isGlassSurface ? parsed : .liquidGlass
+    }
+
+    private var glassEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { PanelMaterialMode(storedValue: panelMaterialModeRaw).isGlassSurface },
+            set: { enabled in
+                if enabled {
+                    panelMaterialModeRaw = preferredGlassMode.rawValue
+                } else {
+                    let current = PanelMaterialMode(storedValue: panelMaterialModeRaw)
+                    if current.isGlassSurface {
+                        preferredGlassMaterialRaw = current.rawValue
+                    }
+                    panelMaterialModeRaw = PanelMaterialMode.pureBlack.rawValue
+                }
+            }
+        )
+    }
+
+    private var glassStyleBinding: Binding<PanelMaterialMode> {
+        Binding(
+            get: {
+                let current = PanelMaterialMode(storedValue: panelMaterialModeRaw)
+                return current.isGlassSurface ? current : preferredGlassMode
+            },
+            set: { newStyle in
+                let resolved: PanelMaterialMode = newStyle.isGlassSurface ? newStyle : .liquidGlass
+                preferredGlassMaterialRaw = resolved.rawValue
+                panelMaterialModeRaw = resolved.rawValue
+            }
         )
     }
 
@@ -107,28 +149,35 @@ struct AppearancePage: View {
             }
 
             FlowSettingsSection(title: l10n["panel"]) {
-                FlowSettingsPickerRow(
-                    title: l10n["panel_material_mode"],
-                    subtitle: l10n["panel_material_mode_desc"],
-                    selection: panelMaterialModeBinding
-                ) {
-                    ForEach(PanelMaterialMode.allCases, id: \.self) { mode in
-                        Text(l10n[mode.titleKey]).tag(mode)
-                    }
-                }
-
-                FlowSettingsDivider()
-                FlowSettingsSliderRow(
-                    title: l10n["panel_opacity"],
-                    subtitle: l10n["panel_opacity_desc"],
-                    valueText: "\(Int((PanelOpacity.clamped(panelOpacity) * 100).rounded()))%",
-                    value: Binding(
-                        get: { PanelOpacity.clamped(panelOpacity) },
-                        set: { panelOpacity = PanelOpacity.clamped($0) }
-                    ),
-                    range: PanelOpacity.minimum...PanelOpacity.maximum,
-                    step: PanelOpacity.step
+                FlowSettingsToggleRow(
+                    title: l10n["panel_glass_enabled"],
+                    subtitle: l10n["panel_glass_enabled_desc"],
+                    isOn: glassEnabledBinding
                 )
+
+                if glassEnabledBinding.wrappedValue {
+                    FlowSettingsDivider()
+                    FlowSettingsSegmentedRow(
+                        title: l10n["panel_glass_style"],
+                        selection: glassStyleBinding
+                    ) {
+                        Text(l10n["panel_glass_style_liquid"]).tag(PanelMaterialMode.liquidGlass)
+                        Text(l10n["panel_glass_style_vibrancy"]).tag(PanelMaterialMode.vibrancy)
+                    }
+
+                    FlowSettingsDivider()
+                    FlowSettingsSliderRow(
+                        title: l10n["panel_opacity"],
+                        subtitle: l10n["panel_opacity_desc"],
+                        valueText: "\(Int((PanelOpacity.clamped(panelOpacity) * 100).rounded()))%",
+                        value: Binding(
+                            get: { PanelOpacity.clamped(panelOpacity) },
+                            set: { panelOpacity = PanelOpacity.clamped($0) }
+                        ),
+                        range: PanelOpacity.minimum...PanelOpacity.maximum,
+                        step: PanelOpacity.step
+                    )
+                }
 
                 FlowSettingsDivider()
                 FlowSettingsRow(verticalPadding: 11) {
@@ -386,7 +435,7 @@ private struct AppearancePreview: View {
         """
 
     var body: some View {
-        Group {
+        let card = Group {
             switch density {
             case .comfortable: comfortableCard
             case .compact: compactRow
@@ -396,29 +445,107 @@ private struct AppearancePreview: View {
         .background(
             ZStack {
                 if materialMode == .liquidGlass {
-                    NotchLiquidGlassView(opacity: panelOpacity, cornerRadius: 14)
-                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                } else if materialMode == .vibrancy {
+                    let a = PanelSurfaceTuning.liquidGlassScrimAlphas(opacity: panelOpacity)
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .fill(.ultraThinMaterial)
                         .overlay(
-                            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .fill(Color.black.opacity(max(0.12, panelOpacity * 0.72)))
+                            LinearGradient(
+                                colors: [
+                                    Color.black.opacity(Double(a.top)),
+                                    Color.black.opacity(Double(a.mid)),
+                                    Color.black.opacity(Double(a.bottom)),
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
                         )
+                        .overlay(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.14), .clear],
+                                startPoint: .top,
+                                endPoint: .center
+                            )
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                } else if materialMode == .vibrancy {
+                    let a = PanelSurfaceTuning.vibrancyScrimAlphas(opacity: panelOpacity)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                        .overlay(
+                            LinearGradient(
+                                colors: [
+                                    Color.black.opacity(Double(a.top)),
+                                    Color.black.opacity(Double(a.mid)),
+                                    Color.black.opacity(Double(a.bottom)),
+                                ],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 } else {
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.black.opacity(panelOpacity))
+                        .fill(Color.black)
                 }
             }
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(
-                        .white.opacity(materialMode == .liquidGlass ? 0.24 : (materialMode == .vibrancy ? 0.16 : 0.08)),
+                        LinearGradient(
+                            colors: materialMode == .liquidGlass
+                                ? [.white.opacity(0.30), .white.opacity(0.08)]
+                                : [.white.opacity(materialMode == .vibrancy ? 0.18 : 0.08), .white.opacity(0.06)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        ),
                         lineWidth: materialMode == .liquidGlass ? 0.9 : 0.75
                     )
             )
         )
         .environment(\.colorScheme, .dark)
+
+        Group {
+            if materialMode.isGlassSurface {
+                ZStack {
+                    // Ambient desktop-like backdrop so Liquid Glass refraction and
+                    // opacity adjustments read clearly inside the Settings preview.
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [
+                                    Color(red: 0.09, green: 0.14, blue: 0.28),
+                                    Color(red: 0.13, green: 0.10, blue: 0.25),
+                                    Color(red: 0.08, green: 0.20, blue: 0.26),
+                                ],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay {
+                            ZStack {
+                                RadialGradient(
+                                    colors: [accent.opacity(0.36), .clear],
+                                    center: UnitPoint(x: 0.20, y: 0.28),
+                                    startRadius: 4,
+                                    endRadius: 150
+                                )
+                                RadialGradient(
+                                    colors: [Color(red: 0.28, green: 0.62, blue: 1.0).opacity(0.32), .clear],
+                                    center: UnitPoint(x: 0.82, y: 0.72),
+                                    startRadius: 4,
+                                    endRadius: 160
+                                )
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+
+                    card
+                        .padding(10)
+                }
+            } else {
+                card
+            }
+        }
         .animation(.easeInOut(duration: 0.18), value: fontSize)
         .animation(.easeInOut(duration: 0.18), value: lineLimit)
         .animation(.easeInOut(duration: 0.18), value: showAgentDetails)

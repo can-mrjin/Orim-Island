@@ -1910,12 +1910,13 @@ struct TerminalActivator {
                 return
             }
 
-            // If the Sidebar was collapsed, toggle it open once and retry.
+            // If the Sidebar was collapsed on the target window, toggle it open once and retry.
             for window in windows {
+                guard isCurrentActivationGeneration(generation) else { return }
                 if findAntigravityElement(in: window, maxDepth: 22, matching: { role, label in
                     role == "AXGroup" && label == "Sidebar"
                 }) != nil {
-                    return
+                    continue
                 }
                 if let toggleBtn = findAntigravityElement(in: window, maxDepth: 18, matching: { role, label in
                     role == "AXButton" && label == "Toggle Sidebar"

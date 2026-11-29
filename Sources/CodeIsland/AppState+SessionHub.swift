@@ -2,6 +2,42 @@ import AppKit
 import Foundation
 import CodeIslandCore
 
+/// Cached process-wide mirror of `SettingsKey.hideUtilitySessions` so tight sort loops
+/// never hit `UserDefaults.standard` on every call while staying synchronously up-to-date
+/// when `UserDefaults.standard` changes in tests or Settings.
+@MainActor
+private final class HideUtilitySessionSettingCache {
+    static let shared = HideUtilitySessionSettingCache()
+    private(set) var isEnabled: Bool
+    private var observer: NSObjectProtocol?
+
+    private init() {
+        isEnabled = Self.readCurrent()
+        observer = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    self?.isEnabled = Self.readCurrent()
+                }
+            } else {
+                Task { @MainActor [weak self] in
+                    self?.isEnabled = Self.readCurrent()
+                }
+            }
+        }
+    }
+
+    private static func readCurrent() -> Bool {
+        guard UserDefaults.standard.object(forKey: SettingsKey.hideUtilitySessions) != nil else {
+            return SettingsDefaults.hideUtilitySessions
+        }
+        return UserDefaults.standard.bool(forKey: SettingsKey.hideUtilitySessions)
+    }
+}
+
 // MARK: - Session Hub, Unread Indicator, Silence Filter, Bypass & Antigravity Subagent Tree
 
 extension AppState {
@@ -141,24 +177,21 @@ extension AppState {
     /// "Generate a commit message for the following file changes..." helper)
     /// that have no chat UI in the host app.
     static func isUtilityHelperSession(_ snapshot: SessionSnapshot) -> Bool {
-        let prompt = (snapshot.lastUserPrompt ?? "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty else { return false }
-        if prompt.hasPrefix("Generate a commit message for the following file changes") {
+        guard let raw = snapshot.lastUserPrompt, !raw.isEmpty else { return false }
+        let trimmed = raw.drop(while: \.isWhitespace)
+        guard !trimmed.isEmpty else { return false }
+        if trimmed.hasPrefix("Generate a commit message for the following file changes") {
             return true
         }
-        if prompt.contains("Generate a commit message"),
-           prompt.contains("Your tools are disabled") {
+        if trimmed.contains("Generate a commit message"),
+           trimmed.contains("Your tools are disabled") {
             return true
         }
         return false
     }
 
     private var shouldHideUtilitySessions: Bool {
-        if UserDefaults.standard.object(forKey: SettingsKey.hideUtilitySessions) == nil {
-            return SettingsDefaults.hideUtilitySessions
-        }
-        return UserDefaults.standard.bool(forKey: SettingsKey.hideUtilitySessions)
+        HideUtilitySessionSettingCache.shared.isEnabled
     }
 
     /// Stable creation-time ordering shared by the expanded Hub list and the

@@ -6,8 +6,40 @@ enum AppVersion {
     /// Update this each release. Used as fallback when Info.plist is unavailable (debug builds).
     static let fallback = "1.0.0"
 
+    private static let resolvedRepoPlistVersion: String? = {
+        var candidates: [URL] = []
+        if let exeDir = Bundle.main.executableURL?.deletingLastPathComponent() {
+            var cursor = exeDir
+            for _ in 0..<6 {
+                candidates.append(cursor.appendingPathComponent("Resources/Info.plist"))
+                cursor.deleteLastPathComponent()
+            }
+        }
+        let sourceURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // Sources/CodeIsland
+            .deletingLastPathComponent() // Sources
+            .deletingLastPathComponent() // repo root
+            .appendingPathComponent("Resources/Info.plist")
+        candidates.append(sourceURL)
+        for url in candidates where FileManager.default.fileExists(atPath: url.path) {
+            if let dict = NSDictionary(contentsOf: url),
+               let v = dict["CFBundleShortVersionString"] as? String,
+               !v.isEmpty {
+                return v
+            }
+        }
+        return nil
+    }()
+
     static var current: String {
-        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? fallback
+        if Bundle.main.bundleURL.pathExtension == "app",
+           let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String,
+           !v.isEmpty {
+            return v
+        }
+        return resolvedRepoPlistVersion
+            ?? (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
+            ?? fallback
     }
 }
 
@@ -75,6 +107,7 @@ enum SettingsKey {
     static let maxVisibleSessions = "maxVisibleSessions"
     static let sessionListDensity = "sessionListDensity"  // SessionListDensity raw value: "comfortable" | "compact" | "minimal"
     static let panelMaterialMode = "panelMaterialMode"    // PanelMaterialMode raw value: "pureBlack" | "vibrancy" | "liquidGlass"
+    static let preferredGlassMaterial = "preferredGlassMaterial" // "liquidGlass" | "vibrancy"
     static let panelOpacity = "panelOpacity"              // Double in 0.25...1.00
     static let panelAccentTheme = "panelAccentTheme"      // PanelAccentTheme raw value: "emerald" | "sky" | ...
     static let contentFontSize = "contentFontSize"
@@ -232,6 +265,7 @@ struct SettingsDefaults {
     static let maxVisibleSessions = 5
     static let sessionListDensity = SessionListDensity.comfortable.rawValue
     static let panelMaterialMode = PanelMaterialMode.pureBlack.rawValue
+    static let preferredGlassMaterial = PanelMaterialMode.liquidGlass.rawValue
     static let panelOpacity: Double = 0.78
     static let panelAccentTheme = PanelAccentTheme.emerald.rawValue
     static let contentFontSize = 11
@@ -370,6 +404,7 @@ class SettingsManager {
             SettingsKey.maxVisibleSessions: SettingsDefaults.maxVisibleSessions,
             SettingsKey.sessionListDensity: SettingsDefaults.sessionListDensity,
             SettingsKey.panelMaterialMode: SettingsDefaults.panelMaterialMode,
+            SettingsKey.preferredGlassMaterial: SettingsDefaults.preferredGlassMaterial,
             SettingsKey.panelOpacity: SettingsDefaults.panelOpacity,
             SettingsKey.panelAccentTheme: SettingsDefaults.panelAccentTheme,
             SettingsKey.contentFontSize: SettingsDefaults.contentFontSize,
@@ -446,6 +481,33 @@ class SettingsManager {
         set {
             defaults.set(min(780, max(480, newValue)), forKey: SettingsKey.expandedPanelWidth)
         }
+    }
+
+    var panelMaterialMode: PanelMaterialMode {
+        get { PanelMaterialMode(storedValue: defaults.string(forKey: SettingsKey.panelMaterialMode)) }
+        set { defaults.set(newValue.rawValue, forKey: SettingsKey.panelMaterialMode) }
+    }
+
+    var panelOpacity: Double {
+        get {
+            guard defaults.object(forKey: SettingsKey.panelOpacity) != nil else {
+                return SettingsDefaults.panelOpacity
+            }
+            return PanelOpacity.clamped(defaults.double(forKey: SettingsKey.panelOpacity))
+        }
+        set {
+            defaults.set(PanelOpacity.clamped(newValue), forKey: SettingsKey.panelOpacity)
+        }
+    }
+
+    var hideUtilitySessions: Bool {
+        get {
+            guard defaults.object(forKey: SettingsKey.hideUtilitySessions) != nil else {
+                return SettingsDefaults.hideUtilitySessions
+            }
+            return defaults.bool(forKey: SettingsKey.hideUtilitySessions)
+        }
+        set { defaults.set(newValue, forKey: SettingsKey.hideUtilitySessions) }
     }
 
     var hoverToExpand: Bool {

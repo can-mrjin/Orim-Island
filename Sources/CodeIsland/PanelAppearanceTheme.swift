@@ -39,6 +39,59 @@ enum PanelOpacity {
     }
 }
 
+/// Shared calibration tokens for `NotchSilhouetteStageView`, `NotchPanelView`,
+/// `NotchLiquidGlassView`, and Settings `AppearancePreview` so every glass
+/// surface preserves dark high-contrast legibility even over bright Light Mode windows.
+enum PanelSurfaceTuning {
+    /// Scrim gradient alphas (top at hardware notch -> middle -> bottom) for macOS Vibrancy.
+    static func vibrancyScrimAlphas(opacity rawOpacity: Double) -> (top: CGFloat, mid: CGFloat, bottom: CGFloat) {
+        let clamped = PanelOpacity.clamped(rawOpacity)
+        let top = CGFloat(min(0.95, max(0.45, clamped * 0.94)))
+        let mid = CGFloat(min(0.86, max(0.16, (clamped - 0.14) * 0.74)))
+        let bottom = CGFloat(min(0.90, max(0.22, (clamped - 0.10) * 0.80)))
+        return (top, mid, bottom)
+    }
+
+    /// Tint alpha applied directly to `NSGlassEffectView.tintColor`.
+    static func liquidGlassTintAlpha(opacity rawOpacity: Double) -> CGFloat {
+        let clamped = PanelOpacity.clamped(rawOpacity)
+        return CGFloat(min(0.86, max(0.20, clamped * 0.84)))
+    }
+
+    /// Dark smoked-glass scrim gradient alphas inside `NSGlassEffectView.contentView`.
+    /// Top blends seamlessly into the pure-black hardware notch while the body keeps
+    /// white text and translucent cards crisp over white Light Mode windows.
+    static func liquidGlassScrimAlphas(opacity rawOpacity: Double) -> (top: CGFloat, mid: CGFloat, bottom: CGFloat) {
+        let clamped = PanelOpacity.clamped(rawOpacity)
+        let top = CGFloat(min(0.96, max(0.62, clamped * 0.96)))
+        let mid = CGFloat(min(0.84, max(0.20, (clamped - 0.08) * 0.70)))
+        let bottom = CGFloat(min(0.88, max(0.26, (clamped - 0.06) * 0.76)))
+        return (top, mid, bottom)
+    }
+
+    static func liquidGlassTintColor(opacity rawOpacity: Double) -> NSColor {
+        NSColor(white: 0.02, alpha: liquidGlassTintAlpha(opacity: rawOpacity))
+    }
+
+    static func liquidGlassScrimCGColors(opacity rawOpacity: Double) -> [CGColor] {
+        let a = liquidGlassScrimAlphas(opacity: rawOpacity)
+        return [
+            NSColor.black.withAlphaComponent(a.top).cgColor,
+            NSColor.black.withAlphaComponent(a.mid).cgColor,
+            NSColor.black.withAlphaComponent(a.bottom).cgColor,
+        ]
+    }
+
+    static func vibrancyScrimCGColors(opacity rawOpacity: Double) -> [CGColor] {
+        let a = vibrancyScrimAlphas(opacity: rawOpacity)
+        return [
+            NSColor.black.withAlphaComponent(a.top).cgColor,
+            NSColor.black.withAlphaComponent(a.mid).cgColor,
+            NSColor.black.withAlphaComponent(a.bottom).cgColor,
+        ]
+    }
+}
+
 /// User-customizable accent theme used across unread indicators, active pills,
 /// and live preview highlights inside the dark notch panel.
 enum PanelAccentTheme: String, CaseIterable, Identifiable {
@@ -100,43 +153,93 @@ struct NotchVisualEffectView: NSViewRepresentable {
     }
 }
 
-/// Native macOS 26+ Liquid Glass surface (`NSGlassEffectView`) with graceful
-/// fallback to frosted `NSVisualEffectView` on macOS 14–15.
+/// Native macOS 26+ Liquid Glass surface (`NSGlassEffectView` with `.clear` +
+/// calibrated dark smoked-glass scrim inside `contentView`) and graceful fallback
+/// to frosted `NSVisualEffectView` on macOS 14–15.
 struct NotchLiquidGlassView: NSViewRepresentable {
     var opacity: Double = SettingsDefaults.panelOpacity
     var cornerRadius: CGFloat = 14
 
-    func makeNSView(context: Context) -> NSView {
+    func makeNSView(context: Context) -> LiquidGlassSurfaceView {
+        LiquidGlassSurfaceView(opacity: opacity, cornerRadius: cornerRadius)
+    }
+
+    func updateNSView(_ nsView: LiquidGlassSurfaceView, context: Context) {
+        nsView.configure(opacity: opacity, cornerRadius: cornerRadius)
+    }
+}
+
+final class LiquidGlassSurfaceView: NSView {
+    private let glassView: NSView
+    private let scrimContainer = NSView(frame: .zero)
+    private let scrimGradientLayer = CAGradientLayer()
+
+    override var isOpaque: Bool { false }
+
+    init(opacity: Double, cornerRadius: CGFloat) {
         if #available(macOS 26.0, *) {
-            let glass = NSGlassEffectView()
+            let glass = NSGlassEffectView(frame: .zero)
             glass.appearance = NSAppearance(named: .darkAqua)
-            applyGlassStyle(to: glass)
-            return glass
+            glass.style = .clear
+            self.glassView = glass
         } else {
-            let v = NSVisualEffectView()
-            v.material = .hudWindow
-            v.blendingMode = .behindWindow
-            v.state = .active
-            v.appearance = NSAppearance(named: .darkAqua)
-            v.isEmphasized = true
-            return v
+            let effect = NSVisualEffectView(frame: .zero)
+            effect.material = .hudWindow
+            effect.blendingMode = .behindWindow
+            effect.state = .active
+            effect.appearance = NSAppearance(named: .darkAqua)
+            effect.isEmphasized = true
+            self.glassView = effect
         }
+        super.init(frame: .zero)
+        wantsLayer = true
+        appearance = NSAppearance(named: .darkAqua)
+        autoresizesSubviews = false
+
+        scrimContainer.wantsLayer = true
+        scrimGradientLayer.startPoint = CGPoint(x: 0.5, y: 1.0)
+        scrimGradientLayer.endPoint = CGPoint(x: 0.5, y: 0.0)
+        scrimContainer.layer?.addSublayer(scrimGradientLayer)
+
+        if #available(macOS 26.0, *), let glass = glassView as? NSGlassEffectView {
+            glass.contentView = scrimContainer
+        } else {
+            glassView.wantsLayer = true
+            glassView.addSubview(scrimContainer)
+        }
+        addSubview(glassView)
+        configure(opacity: opacity, cornerRadius: cornerRadius)
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        if #available(macOS 26.0, *), let glass = nsView as? NSGlassEffectView {
-            applyGlassStyle(to: glass)
-        }
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        glassView.frame = bounds
+        scrimContainer.frame = glassView.bounds
+        scrimGradientLayer.frame = scrimContainer.bounds
+        CATransaction.commit()
     }
 
-    @available(macOS 26.0, *)
-    private func applyGlassStyle(to glass: NSGlassEffectView) {
+    func configure(opacity: Double, cornerRadius: CGFloat) {
         let clamped = PanelOpacity.clamped(opacity)
-        glass.style = clamped < 0.45 ? .clear : .regular
-        glass.cornerRadius = cornerRadius
-        // Map user opacity (0.25...1.0) to a dark glass tint alpha (0.12...0.82)
-        // so lower values stay crystal-clear while higher values increase contrast.
-        let tintAlpha = max(0.08, min(0.84, (clamped - 0.15) * 0.92))
-        glass.tintColor = NSColor.black.withAlphaComponent(tintAlpha)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if #available(macOS 26.0, *), let glass = glassView as? NSGlassEffectView {
+            // Use `.clear` so Light Mode windows behind the panel don't trigger `.regular`'s
+            // bright milky frost washout; combine with a dark tint + smoked gradient scrim.
+            glass.style = .clear
+            glass.cornerRadius = cornerRadius
+            glass.tintColor = PanelSurfaceTuning.liquidGlassTintColor(opacity: clamped)
+            scrimGradientLayer.colors = PanelSurfaceTuning.liquidGlassScrimCGColors(opacity: clamped)
+        } else {
+            scrimGradientLayer.colors = PanelSurfaceTuning.vibrancyScrimCGColors(opacity: clamped)
+        }
+        CATransaction.commit()
     }
 }

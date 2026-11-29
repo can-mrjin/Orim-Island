@@ -28,6 +28,15 @@ struct NotchSilhouetteTarget: Equatable {
     var materialMode: PanelMaterialMode = .pureBlack
     /// User-configured panel opacity (`0.25...1.00`) applied when expanded.
     var panelOpacity: Double = SettingsDefaults.panelOpacity
+
+    func hasSameGeometry(as other: NotchSilhouetteTarget) -> Bool {
+        totalWidth == other.totalWidth
+            && height == other.height
+            && shoulder == other.shoulder
+            && bottomRadius == other.bottomRadius
+            && offsetX == other.offsetX
+            && expanded == other.expanded
+    }
 }
 
 enum NotchSilhouetteMotionKind: Equatable {
@@ -160,6 +169,33 @@ private struct ActiveSilhouetteFlight {
     }
 }
 
+/// Non-interactive scrim host placed inside `NSGlassEffectView.contentView`.
+private final class PassthroughScrimView: NSView {
+    let gradientLayer = CAGradientLayer()
+    override var isOpaque: Bool { false }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        gradientLayer.startPoint = CGPoint(x: 0.5, y: 1.0)
+        gradientLayer.endPoint = CGPoint(x: 0.5, y: 0.0)
+        layer?.addSublayer(gradientLayer)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { nil }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradientLayer.frame = bounds
+        CATransaction.commit()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 /// Non-interactive overlay view that renders the subtle edge stroke above the
 /// hosted SwiftUI content without intercepting clicks or hover events.
 private final class PassthroughStrokeView: NSView {
@@ -239,6 +275,7 @@ final class NotchSilhouetteStageView: NSView {
     private let vibrancyTintLayer = CAGradientLayer()
     private let vibrancyMaskLayer = CAShapeLayer()
     private let liquidGlassView: NSView?
+    private let liquidGlassScrimView = PassthroughScrimView(frame: .zero)
     private let liquidGlassMaskLayer = CAShapeLayer()
     private let contentContainer = ContentMaskContainerView(frame: .zero)
     private let contentMaskLayer = CAShapeLayer()
@@ -250,6 +287,8 @@ final class NotchSilhouetteStageView: NSView {
     private var activeFlight: ActiveSilhouetteFlight?
     private var lastRenderedBounds: CGRect = .zero
     private var vibrancyHideWork: DispatchWorkItem?
+    private var liquidGlassHideWork: DispatchWorkItem?
+    private var flightFinalizeWork: DispatchWorkItem?
 
     /// Speed multiplier provider (defaults to `SettingsManager.shared.notchAnimationSpeed`).
     var animationSpeedProvider: @MainActor () -> Double = { SettingsManager.shared.notchAnimationSpeed }
@@ -258,10 +297,46 @@ final class NotchSilhouetteStageView: NSView {
     /// panel is not the key window (`.activeAlways`).
     var onPointerActivity: (() -> Void)?
 
-    /// Exposed for unit testing bounds-resize re-projection and flight expiry.
+    /// Exposed for unit testing bounds-resize re-projection, surface framing, and flight expiry.
     var currentBackdropPathBounds: CGRect? { backdropView.shapeLayer.path?.boundingBoxOfPath }
     var currentContentMaskPathBounds: CGRect? { contentMaskLayer.path?.boundingBoxOfPath }
+    var currentGlassSurfaceFrame: CGRect? { liquidGlassView?.frame ?? vibrancyView.frame }
     var isFlightActive: Bool { activeFlight != nil }
+
+    static func expandedStrokeOpacity(for mode: PanelMaterialMode) -> Float {
+        switch mode {
+        case .pureBlack: return 0.08
+        case .vibrancy: return 0.16
+        case .liquidGlass: return 0.24
+        }
+    }
+
+    static func surfaceFrame(for target: NotchSilhouetteTarget, in bounds: CGRect) -> CGRect {
+        guard bounds.width > 0, bounds.height > 0 else { return .zero }
+        let w = max(24, target.totalWidth)
+        let h = max(20, target.height)
+        let raw = CGRect(
+            x: floor(bounds.midX + target.offsetX - w / 2),
+            y: floor(bounds.height - h),
+            width: ceil(w),
+            height: ceil(h)
+        )
+        return raw.intersection(bounds)
+    }
+
+    private static func translatedPath(_ path: CGPath, offsetBy origin: CGPoint) -> CGPath {
+        guard origin != .zero else { return path }
+        var transform = CGAffineTransform(translationX: -origin.x, y: -origin.y)
+        return path.copy(using: &transform) ?? path
+    }
+
+    private func adaptiveProMotionRange() -> CAFrameRateRange {
+        let fps = Float(FrameTicker.clampedRefreshRate(
+            window?.screen?.maximumFramesPerSecond ?? FrameTicker.shared.targetRefreshRate
+        ))
+        let minFPS = max(48, (fps * 0.67).rounded())
+        return CAFrameRateRange(minimum: minFPS, maximum: fps, preferred: fps)
+    }
 
     override var isOpaque: Bool { false }
 
@@ -270,7 +345,7 @@ final class NotchSilhouetteStageView: NSView {
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView(frame: .zero)
             glass.appearance = NSAppearance(named: .darkAqua)
-            glass.style = .regular
+            glass.style = .clear
             glass.wantsLayer = true
             glass.isHidden = true
             self.liquidGlassView = glass
@@ -278,6 +353,7 @@ final class NotchSilhouetteStageView: NSView {
             self.liquidGlassView = nil
         }
         super.init(frame: .zero)
+        appearance = NSAppearance(named: .darkAqua)
         wantsLayer = true
         autoresizesSubviews = false
 
@@ -299,9 +375,11 @@ final class NotchSilhouetteStageView: NSView {
         vibrancyView.layer?.mask = vibrancyMaskLayer
         addSubview(vibrancyView)
 
-        // 2b. Native macOS 26+ Liquid Glass (`NSGlassEffectView`), masked by the
-        //     same 120 Hz GPU silhouette path so concave top shoulders stay crisp.
-        if let glass = liquidGlassView {
+        // 2b. Native macOS 26+ Liquid Glass (`NSGlassEffectView`), using `.clear` +
+        //     calibrated smoked-glass scrim in `contentView` and masked by the same
+        //     120 Hz GPU silhouette path so concave top shoulders blend cleanly.
+        if #available(macOS 26.0, *), let glass = liquidGlassView as? NSGlassEffectView {
+            glass.contentView = liquidGlassScrimView
             liquidGlassMaskLayer.fillColor = NSColor.black.cgColor
             glass.layer?.mask = liquidGlassMaskLayer
             addSubview(glass)
@@ -329,11 +407,6 @@ final class NotchSilhouetteStageView: NSView {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         backdropView.frame = bounds
-        vibrancyView.frame = bounds
-        vibrancyTintLayer.frame = bounds
-        vibrancyMaskLayer.frame = bounds
-        liquidGlassView?.frame = bounds
-        liquidGlassMaskLayer.frame = bounds
         contentContainer.frame = bounds
         hostingView.frame = contentContainer.bounds
         contentMaskLayer.frame = contentContainer.bounds
@@ -399,14 +472,48 @@ final class NotchSilhouetteStageView: NSView {
         return super.hitTest(point)
     }
 
-    /// Updates the GPU silhouette to `target`, animating at native 120 Hz via
-    /// `CAKeyframeAnimation(keyPath: "path")` when `animated` is true.
+    /// Updates glass material/opacity immediately on GPU layers without
+    /// rebuilding SwiftUI views or triggering silhouette path keyframes.
+    func updateAppearance(materialMode: PanelMaterialMode, panelOpacity: Double) {
+        guard var target = currentTarget else { return }
+        let clamped = PanelOpacity.clamped(panelOpacity)
+        let nextStroke: Float = target.expanded ? Self.expandedStrokeOpacity(for: materialMode) : 0
+        guard target.materialMode != materialMode
+            || abs(target.panelOpacity - clamped) > 0.0001
+            || target.usesVibrancy != materialMode.isGlassSurface
+            || abs(target.strokeOpacity - nextStroke) > 0.0001 else { return }
+        target.materialMode = materialMode
+        target.usesVibrancy = materialMode.isGlassSurface
+        target.panelOpacity = clamped
+        target.strokeOpacity = nextStroke
+        currentTarget = target
+
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        applySurfaceAppearance(for: target, animated: false)
+        strokeView.shapeLayer.opacity = target.strokeOpacity
+        CATransaction.commit()
+    }
+
+    /// Updates the GPU silhouette to `target`, animating at screen-adaptive
+    /// 60–120 Hz ProMotion via `CAKeyframeAnimation(keyPath: "path")` when geometry changes.
     func updateSilhouette(to target: NotchSilhouetteTarget, animated: Bool) {
         if let existing = currentTarget, existing == target { return }
 
         let now = CACurrentMediaTime()
         let previous = activeFlight?.interpolated(at: now) ?? currentTarget
         currentTarget = target
+
+        // Appearance-only changes (e.g. opacity slider drags or material switch)
+        // never re-sample 90 geometry keyframes or cancel an in-flight morph.
+        if let previous, previous.hasSameGeometry(as: target) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            applySurfaceAppearance(for: target, animated: false)
+            strokeView.shapeLayer.opacity = target.strokeOpacity
+            CATransaction.commit()
+            return
+        }
 
         let shouldAnimate = animated
             && previous != nil
@@ -459,23 +566,34 @@ final class NotchSilhouetteStageView: NSView {
         activeFlight = flight
         lastRenderedBounds = bounds
 
-        // Sample 90 keyframes + explicit 120 Hz ProMotion preferredFrameRateRange
-        // so WindowServer runs the path morph at native 120 fps instead of 60 fps.
+        // Bounding rect covering both start and end silhouettes (+ overshoot)
+        // so glass surfaces never sample transparent empty padding below the card.
+        let animSurfaceFrame = Self.surfaceFrame(for: start, in: bounds)
+            .union(Self.surfaceFrame(for: target, in: bounds))
+            .insetBy(dx: -12, dy: -12)
+            .intersection(bounds)
+
+        // Sample 90 keyframes + adaptive 60–120 Hz ProMotion preferredFrameRateRange
+        // so WindowServer runs the path morph at native display cadence.
         let steps = 90
         var paths: [CGPath] = []
+        var localMaskPaths: [CGPath] = []
         var keyTimes: [NSNumber] = []
         paths.reserveCapacity(steps + 1)
+        localMaskPaths.reserveCapacity(steps + 1)
         keyTimes.reserveCapacity(steps + 1)
 
         for i in 0...steps {
             let fraction = Double(i) / Double(steps)
             let sampleTime = now + sampleDuration * fraction
             let state = (i == steps) ? target : flight.interpolated(at: sampleTime)
-            paths.append(Self.silhouettePath(for: state, in: bounds, flipped: false))
+            let globalPath = Self.silhouettePath(for: state, in: bounds, flipped: false)
+            paths.append(globalPath)
+            localMaskPaths.append(Self.translatedPath(globalPath, offsetBy: animSurfaceFrame.origin))
             keyTimes.append(NSNumber(value: fraction))
         }
 
-        let proMotionRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        let proMotionRange = adaptiveProMotionRange()
 
         let pathAnim = CAKeyframeAnimation(keyPath: "path")
         pathAnim.values = paths
@@ -484,29 +602,42 @@ final class NotchSilhouetteStageView: NSView {
         pathAnim.duration = sampleDuration
         pathAnim.preferredFrameRateRange = proMotionRange
 
+        let surfaceMaskAnim = CAKeyframeAnimation(keyPath: "path")
+        surfaceMaskAnim.values = localMaskPaths
+        surfaceMaskAnim.keyTimes = keyTimes
+        surfaceMaskAnim.calculationMode = .linear
+        surfaceMaskAnim.duration = sampleDuration
+        surfaceMaskAnim.preferredFrameRateRange = proMotionRange
+
         let finalPath = paths.last ?? Self.silhouettePath(for: target, in: bounds, flipped: false)
+        let finalSurfaceMaskPath = localMaskPaths.last ?? Self.translatedPath(finalPath, offsetBy: animSurfaceFrame.origin)
 
         vibrancyHideWork?.cancel()
         vibrancyHideWork = nil
+        liquidGlassHideWork?.cancel()
+        liquidGlassHideWork = nil
+        flightFinalizeWork?.cancel()
+        flightFinalizeWork = nil
 
         CATransaction.begin()
         CATransaction.setDisableActions(true)
 
+        layoutSurfaceLayers(in: animSurfaceFrame)
         applySurfaceAppearance(for: target, animated: true, speed: speed, sampleDuration: sampleDuration, frameRate: proMotionRange)
 
         // Set model-layer final paths BEFORE installing the keyframe animation
         backdropView.shapeLayer.path = finalPath
-        vibrancyMaskLayer.path = finalPath
-        liquidGlassMaskLayer.path = finalPath
+        vibrancyMaskLayer.path = finalSurfaceMaskPath
+        liquidGlassMaskLayer.path = finalSurfaceMaskPath
         contentMaskLayer.path = finalPath
         strokeView.shapeLayer.path = finalPath
 
         backdropView.shapeLayer.add(pathAnim, forKey: "notchSilhouettePath")
         if !vibrancyView.isHidden {
-            vibrancyMaskLayer.add(pathAnim, forKey: "notchSilhouettePath")
+            vibrancyMaskLayer.add(surfaceMaskAnim, forKey: "notchSilhouettePath")
         }
         if let glass = liquidGlassView, !glass.isHidden {
-            liquidGlassMaskLayer.add(pathAnim, forKey: "notchSilhouettePath")
+            liquidGlassMaskLayer.add(surfaceMaskAnim, forKey: "notchSilhouettePath")
         }
         contentMaskLayer.add(pathAnim, forKey: "notchSilhouettePath")
         strokeView.shapeLayer.add(pathAnim, forKey: "notchSilhouettePath")
@@ -520,6 +651,28 @@ final class NotchSilhouetteStageView: NSView {
         strokeView.shapeLayer.add(strokeOpacityAnim, forKey: "notchStrokeOpacity")
         CATransaction.commit()
         CATransaction.flush()
+
+        // Snap the glass surface bounds tightly to the static silhouette once the
+        // flight finishes so WindowServer only composites the visible card area.
+        let finalize = DispatchWorkItem { [weak self] in
+            guard let self, let current = self.currentTarget else { return }
+            self.activeFlight = nil
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            self.removePathAnimations()
+            self.applyStaticTarget(current)
+            CATransaction.commit()
+        }
+        flightFinalizeWork = finalize
+        DispatchQueue.main.asyncAfter(deadline: .now() + sampleDuration + 0.02, execute: finalize)
+    }
+
+    private func layoutSurfaceLayers(in frame: CGRect) {
+        vibrancyView.frame = frame
+        vibrancyTintLayer.frame = vibrancyView.bounds
+        vibrancyMaskLayer.frame = vibrancyView.bounds
+        liquidGlassView?.frame = frame
+        liquidGlassMaskLayer.frame = liquidGlassView?.bounds ?? frame
     }
 
     private func resolveEffectiveMaterial(for target: NotchSilhouetteTarget) -> PanelMaterialMode {
@@ -543,30 +696,25 @@ final class NotchSilhouetteStageView: NSView {
 
         // Update vibrancy tint gradient dynamically with user opacity so the glass
         // ranges from airy frosted translucency to deep high-contrast charcoal.
-        let topAlpha = min(0.94, max(0.28, clampedOpacity * 0.92))
-        let midAlpha = min(0.86, max(0.08, (clampedOpacity - 0.18) * 0.72))
-        let botAlpha = min(0.90, max(0.12, (clampedOpacity - 0.14) * 0.78))
-        vibrancyTintLayer.colors = [
-            NSColor.black.withAlphaComponent(topAlpha).cgColor,
-            NSColor.black.withAlphaComponent(midAlpha).cgColor,
-            NSColor.black.withAlphaComponent(botAlpha).cgColor,
-        ]
+        vibrancyTintLayer.colors = PanelSurfaceTuning.vibrancyScrimCGColors(opacity: clampedOpacity)
 
-        // Configure native macOS 26+ Liquid Glass (`NSGlassEffectView`)
+        // Configure native macOS 26+ Liquid Glass (`NSGlassEffectView`) with `.clear`
+        // + calibrated dark smoked-glass scrim so Light Mode windows stay crisp & rich.
         if #available(macOS 26.0, *), let glass = liquidGlassView as? NSGlassEffectView {
-            glass.style = clampedOpacity < 0.45 ? .clear : .regular
+            glass.style = .clear
             glass.cornerRadius = target.bottomRadius
-            let tintAlpha = max(0.06, min(0.84, (clampedOpacity - 0.15) * 0.92))
-            glass.tintColor = NSColor.black.withAlphaComponent(tintAlpha)
+            glass.tintColor = PanelSurfaceTuning.liquidGlassTintColor(opacity: clampedOpacity)
+            liquidGlassScrimView.gradientLayer.colors = PanelSurfaceTuning.liquidGlassScrimCGColors(opacity: clampedOpacity)
         }
+        strokeView.shapeLayer.lineWidth = (mode == .liquidGlass) ? 0.9 : 0.75
 
-        // Solid black backdrop: opaque when collapsed (blends into hardware notch);
-        // hidden when expanded in a glass mode so real desktop blur/refraction shows through;
-        // opacity-controlled when expanded in pureBlack mode.
+        // Solid black backdrop: opaque #000000 when collapsed (blends into hardware notch)
+        // or in Pure Black mode; hidden when expanded in a glass mode so real desktop
+        // blur/refraction shows through.
         let targetBackdropOpacity: Float = {
             if !target.expanded { return 1.0 }
             if showLiquidGlass || showVibrancy { return 0.0 }
-            return Float(clampedOpacity)
+            return 1.0
         }()
 
         if animated, let frameRate {
@@ -633,7 +781,11 @@ final class NotchSilhouetteStageView: NSView {
                 }
                 if !stillNeeds { view.isHidden = true }
             }
-            vibrancyHideWork = hideWork
+            if view === self.liquidGlassView {
+                liquidGlassHideWork = hideWork
+            } else {
+                vibrancyHideWork = hideWork
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + sampleDuration + 0.04, execute: hideWork)
         }
     }
@@ -641,6 +793,10 @@ final class NotchSilhouetteStageView: NSView {
     private func removePathAnimations() {
         vibrancyHideWork?.cancel()
         vibrancyHideWork = nil
+        liquidGlassHideWork?.cancel()
+        liquidGlassHideWork = nil
+        flightFinalizeWork?.cancel()
+        flightFinalizeWork = nil
         backdropView.shapeLayer.removeAnimation(forKey: "notchSilhouettePath")
         backdropView.shapeLayer.removeAnimation(forKey: "backdropOpacity")
         vibrancyMaskLayer.removeAnimation(forKey: "notchSilhouettePath")
@@ -654,11 +810,14 @@ final class NotchSilhouetteStageView: NSView {
 
     private func applyStaticTarget(_ target: NotchSilhouetteTarget) {
         let path = Self.silhouettePath(for: target, in: bounds, flipped: false)
+        let sf = Self.surfaceFrame(for: target, in: bounds)
+        let localSurfacePath = Self.translatedPath(path, offsetBy: sf.origin)
         lastRenderedBounds = bounds
+        layoutSurfaceLayers(in: sf)
         applySurfaceAppearance(for: target, animated: false)
         backdropView.shapeLayer.path = path
-        vibrancyMaskLayer.path = path
-        liquidGlassMaskLayer.path = path
+        vibrancyMaskLayer.path = localSurfacePath
+        liquidGlassMaskLayer.path = localSurfacePath
         contentMaskLayer.path = path
         strokeView.shapeLayer.path = path
         strokeView.shapeLayer.opacity = target.strokeOpacity
