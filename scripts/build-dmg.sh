@@ -82,8 +82,11 @@ CURRENT_VER=$(defaults read "$REPO_ROOT/Resources/Info.plist" CFBundleShortVersi
 sed -e "s/<string>${CURRENT_VER}<\/string>/<string>${VERSION}<\/string>/g" \
     "$REPO_ROOT/Resources/Info.plist" > "$CONTENTS_DIR/Info.plist"
 
-# Compile app icon and asset catalog
-xcrun actool \
+# Compile app icon and asset catalog. On macOS < 26 runners (e.g. GitHub
+# Actions macos-15 with Xcode 26+), `actool` crashes in `AssetCatalogAgent-
+# AssetRuntime` when compiling `.icon` bundles because that runtime links macOS
+# 26 host frameworks; fall back to compiling Assets.xcassets alone + AppIcon.icns.
+if ! xcrun actool \
     --output-format human-readable-text \
     --notices --warnings --errors \
     --platform macosx \
@@ -93,7 +96,18 @@ xcrun actool \
     --output-partial-info-plist /dev/null \
     --compile "$CONTENTS_DIR/Resources" \
     "$REPO_ROOT/Resources/Assets.xcassets" \
-    "$REPO_ROOT/Resources/AppIcon.icon"
+    "$REPO_ROOT/Resources/AppIcon.icon"; then
+    echo "==> actool failed on AppIcon.icon (macOS < 26 host); compiling Assets.xcassets and using AppIcon.icns fallback"
+    xcrun actool \
+        --output-format human-readable-text \
+        --notices --warnings --errors \
+        --platform macosx \
+        --target-device mac \
+        --minimum-deployment-target 14.0 \
+        --output-partial-info-plist /dev/null \
+        --compile "$CONTENTS_DIR/Resources" \
+        "$REPO_ROOT/Resources/Assets.xcassets"
+fi
 
 # Finder still relies on CFBundleIconFile/AppIcon.icns for some copied or
 # unsigned bundles. Keep a checked-in fallback so CI artifacts do not regress to

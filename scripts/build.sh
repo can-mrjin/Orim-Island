@@ -86,7 +86,7 @@ build_mac() {
         "$APP_BUNDLE/Contents/Helpers/codeisland-bridge" 2>/dev/null || true
 
     echo "Compiling app icon assets..."
-    xcrun actool \
+    if ! xcrun actool \
         --output-format human-readable-text \
         --warnings \
         --errors \
@@ -98,8 +98,23 @@ build_mac() {
         --output-partial-info-plist "$ICON_INFO_PLIST" \
         --compile "$APP_BUNDLE/Contents/Resources" \
         "$ICON_CATALOG" \
-        "$ICON_SOURCE"
-    cp "Sources/CodeIsland/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+        "$ICON_SOURCE"; then
+        echo "==> actool failed on AppIcon.icon (macOS < 26 host); compiling Assets.xcassets and using AppIcon.icns fallback"
+        xcrun actool \
+            --output-format human-readable-text \
+            --warnings \
+            --errors \
+            --notices \
+            --platform macosx \
+            --target-device mac \
+            --minimum-deployment-target 14.0 \
+            --output-partial-info-plist "$ICON_INFO_PLIST" \
+            --compile "$APP_BUNDLE/Contents/Resources" \
+            "$ICON_CATALOG"
+    fi
+    if [ ! -s "$APP_BUNDLE/Contents/Resources/AppIcon.icns" ]; then
+        cp "Sources/CodeIsland/Resources/AppIcon.icns" "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
+    fi
 
     # Copy the SPM resource bundle into Contents/Resources/ (required for code signing)
     cp -R "$ARM_DIR/CodeIsland_CodeIsland.bundle" "$APP_BUNDLE/Contents/Resources/"

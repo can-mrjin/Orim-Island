@@ -3688,10 +3688,10 @@ private struct QuestionBar: View {
                         .onAppear { otherFocused = true }
                     }
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 8)
             }
-            // The scroller runs along the panel's edge, not over the rows.
-            .padding(.horizontal, -14)
+            // The scroller sits in the outer gutter without reaching the panel's 5pt edge strip.
+            .padding(.horizontal, -8)
         } else {
             // No options — text input only
             answerField($wizard.textInput, focus: $isFocused, onSubmit: submitFreeText)

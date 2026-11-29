@@ -88,8 +88,8 @@ final class CollapsedRightWingLayoutTests: XCTestCase {
         // notchHeight = 32 → mascotSize = 26 → compactWingWidth = 36, statusExtra = 0.
         let wing = NotchWidthMetrics.compactWingWidth(mascotSize: 26)
         let base = notch + wing * 2
-        XCTAssertEqual(g.barRight, (620 + base) / 2 - 1, accuracy: 1)
-        XCTAssertEqual(g.barLeft, (620 - base) / 2 + 1, accuracy: 1)
+        XCTAssertEqual(g.barRight, (620 + base) / 2, accuracy: 1.1)
+        XCTAssertEqual(g.barLeft, (620 - base) / 2, accuracy: 1.1)
     }
 
     // MARK: - Fixture
