@@ -594,7 +594,7 @@ extension AppState {
                 return sessions.first(where: { $0.value.providerSessionId == link.parentSessionId })?.key
             }()
             if parentKey == nil {
-                // Coordinator hasn't fired a hook yet (e.g. FlowIsland restarted mid-swarm):
+                // Coordinator hasn't fired a hook yet (e.g. Orim Island restarted mid-swarm):
                 // synthesize a parent card at `link.parentSessionId` so workers still fold into a tree.
                 guard !link.parentSessionId.isEmpty, link.parentSessionId != childId else {
                     sessions[childId]?.parentSessionId = link.parentSessionId

@@ -136,4 +136,15 @@ final class PanelWindowControllerTests: XCTestCase {
         stage.updateSilhouette(to: tweaked, animated: true)
         XCTAssertFalse(stage.isFlightActive)
     }
+
+    @MainActor
+    func testBundledAppIconAndRepoVersionResolveCleanly() {
+        XCTAssertNotNil(
+            Bundle.appModule.url(forResource: "OrimIslandLogo", withExtension: "png", subdirectory: "Resources"),
+            "Settings and About views depend on OrimIslandLogo.png in Bundle.appModule"
+        )
+        XCTAssertNotEqual(AppVersion.current, AppVersion.fallback)
+        let icon = SettingsWindowController.bundleAppIcon()
+        XCTAssertEqual(icon.size, NSSize(width: 256, height: 256))
+    }
 }

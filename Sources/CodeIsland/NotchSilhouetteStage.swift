@@ -2,7 +2,7 @@ import AppKit
 import QuartzCore
 import SwiftUI
 
-/// Pure-MIT Core Animation silhouette target for FlowIsland's notch panel.
+/// Pure-MIT Core Animation silhouette target for Orim Island's notch panel.
 ///
 /// Driving the outer silhouette, backdrop, vibrancy mask, and content clip via
 /// GPU `CAKeyframeAnimation(keyPath: "path")` completely decouples 120 Hz

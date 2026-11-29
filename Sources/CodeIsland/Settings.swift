@@ -362,7 +362,7 @@ class SettingsManager {
     /// `com.flowisland.app`) to `com.orimisland.app` so existing user preferences
     /// carry over without resetting.
     private func migrateLegacyPreferencesIfNeeded() {
-        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
+        guard !RuntimeEnvironment.isRunningTests, !RuntimeEnvironment.isIsolated else { return }
         let flagKey = "orimisland.migratedFromLegacySuites"
         guard !defaults.bool(forKey: flagKey) else { return }
         defaults.set(true, forKey: flagKey)

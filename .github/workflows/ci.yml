@@ -2,9 +2,9 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, beta]
   push:
-    branches: [main]
+    branches: [main, beta]
 
 permissions:
   contents: read
@@ -15,16 +15,19 @@ concurrency:
 
 jobs:
   build-and-test:
-    name: Swift Build & Core Tests (macOS)
+    name: Swift Build & Full Tests (macOS)
     runs-on: macos-15
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select latest available Xcode
+      - name: Select latest available Xcode (26+)
         run: |
-          XCODE_APP="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -type d | sort -V | tail -n 1)"
+          XCODE_APP="$(find /Applications -maxdepth 1 \( -name 'Xcode_26*.app' -o -name 'Xcode_27*.app' \) -type d | sort -V | tail -n 1)"
+          if [ -z "$XCODE_APP" ]; then
+            XCODE_APP="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -type d | sort -V | tail -n 1)"
+          fi
           if [ -n "$XCODE_APP" ]; then
             sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           fi
@@ -44,5 +47,5 @@ jobs:
       - name: Build all targets
         run: swift build
 
-      - name: Run CodeIslandCoreTests
-        run: swift test --filter CodeIslandCoreTests
+      - name: Run Core and App test suites
+        run: swift test

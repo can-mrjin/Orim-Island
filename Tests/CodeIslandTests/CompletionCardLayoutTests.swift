@@ -21,10 +21,13 @@ final class CompletionCardLayoutTests: XCTestCase {
         SettingsKey.hideWhenNoSession,
     ]
     private var saved: [String: Any] = [:]
+    private var savedLanguage = "system"
 
     override func setUp() {
         super.setUp()
         _ = NSApplication.shared
+        savedLanguage = L10n.shared.language
+        L10n.shared.language = "en"
         let defaults = UserDefaults.standard
         for key in keys {
             if let value = defaults.object(forKey: key) { saved[key] = value }
@@ -39,6 +42,7 @@ final class CompletionCardLayoutTests: XCTestCase {
         for key in keys {
             if let value = saved[key] { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
         }
+        L10n.shared.language = savedLanguage
         MascotAnimationGate.shared.setPanelVisible(true)
         super.tearDown()
     }
