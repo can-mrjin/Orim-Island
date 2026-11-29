@@ -357,6 +357,22 @@ final class GoogleAntigravitySupportTests: XCTestCase {
         XCTAssertEqual(ids, ["child-uuid-1", "parent-uuid-0"])
     }
 
+    @MainActor
+    func testUtilityHelperSessionDetection() {
+        var commitGen = SessionSnapshot()
+        commitGen.source = "google-antigravity"
+        commitGen.lastUserPrompt = """
+        Generate a commit message for the following file changes, which are likely relevant to this conversation.
+        Your tools are disabled. You cannot read files, write files, run commands.
+        """
+        XCTAssertTrue(AppState.isUtilityHelperSession(commitGen))
+
+        var normalChat = SessionSnapshot()
+        normalChat.source = "google-antigravity"
+        normalChat.lastUserPrompt = "帮我写一个 commit message 顺便跑一下测试"
+        XCTAssertFalse(AppState.isUtilityHelperSession(normalChat))
+    }
+
     // MARK: - Helpers
 
     private func makeAgyEvent(_ overrides: [String: Any]) throws -> HookEvent {

@@ -204,6 +204,9 @@ final class AppState {
     /// SessionStart for the session means the user switched back to it.
     @ObservationIgnored
     var supersededGrokSessions: [String: ProcessIdentity] = [:]
+    /// Bumped whenever session-visibility toggles (e.g. `hideUtilitySessions`)
+    /// change so `@Observable` views recompute `stableSortedSessionIds` immediately.
+    var utilityFilterRevision: Int = 0
     /// Cursor gives its own hooks and the Claude Code hooks it imports one
     /// payload per step, and CodeIsland is wired into both, so a `stop` or a
     /// `beforeSubmitPrompt` arrives twice (#377). See ``CursorHookPayload``.

@@ -137,19 +137,51 @@ extension AppState {
 
     // MARK: - Today's Hub Filtering & Ordering
 
+    /// Detects one-shot internal utility calls (e.g. Antigravity's headless
+    /// "Generate a commit message for the following file changes..." helper)
+    /// that have no chat UI in the host app.
+    static func isUtilityHelperSession(_ snapshot: SessionSnapshot) -> Bool {
+        let prompt = (snapshot.lastUserPrompt ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty else { return false }
+        if prompt.hasPrefix("Generate a commit message for the following file changes") {
+            return true
+        }
+        if prompt.contains("Generate a commit message"),
+           prompt.contains("Your tools are disabled") {
+            return true
+        }
+        return false
+    }
+
+    private var shouldHideUtilitySessions: Bool {
+        if UserDefaults.standard.object(forKey: SettingsKey.hideUtilitySessions) == nil {
+            return SettingsDefaults.hideUtilitySessions
+        }
+        return UserDefaults.standard.bool(forKey: SettingsKey.hideUtilitySessions)
+    }
+
     /// Stable creation-time ordering shared by the expanded Hub list and the
     /// collapsed bar: pinned sessions first (preserving pin order), then newest
     /// main conversation creation time (`startTime` descending), then
     /// `sessionId` ascending.
     func stableSortedSessionIds(excludingArchived: Bool) -> [String] {
+        _ = utilityFilterRevision
         var pinRank: [String: Int] = [:]
         pinRank.reserveCapacity(hubState.pinnedIds.count)
         for (index, id) in hubState.pinnedIds.enumerated() where pinRank[id] == nil {
             pinRank[id] = index
         }
-        let candidates = excludingArchived
-            ? sessions.keys.filter { !SessionHubEngine.isArchived($0, state: hubState) }
-            : Array(sessions.keys)
+        let hideUtility = shouldHideUtilitySessions
+        let candidates = sessions.keys.filter { id in
+            if excludingArchived && SessionHubEngine.isArchived(id, state: hubState) {
+                return false
+            }
+            if hideUtility, let snapshot = sessions[id], Self.isUtilityHelperSession(snapshot) {
+                return false
+            }
+            return true
+        }
         return candidates.sorted { lhs, rhs in
             let lhsPin = pinRank[lhs] ?? Int.max
             let rhsPin = pinRank[rhs] ?? Int.max
