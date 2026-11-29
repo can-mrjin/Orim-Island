@@ -1928,6 +1928,14 @@ struct TerminalActivator {
                         candidates: candidates,
                         generation: generation
                     )
+                    // Restore the user's collapsed sidebar state after routing completes.
+                    usleep(80_000)
+                    if isCurrentActivationGeneration(generation),
+                       let restoreBtn = findAntigravityElement(in: window, maxDepth: 18, matching: { role, label in
+                           role == "AXButton" && label == "Toggle Sidebar"
+                       }) {
+                        AXUIElementPerformAction(restoreBtn, kAXPressAction as CFString)
+                    }
                     return
                 }
             }
