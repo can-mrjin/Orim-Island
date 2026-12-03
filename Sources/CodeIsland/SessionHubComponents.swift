@@ -409,6 +409,7 @@ private struct HubActionPillButton: View {
 struct SessionCardHubBadgesView: View {
     let isUnread: Bool
     let isPinned: Bool
+    let isArchived: Bool
     let bypassMode: SessionBypassMode
     let compactionText: String?
     let shortcutIndex: Int?
@@ -417,6 +418,7 @@ struct SessionCardHubBadgesView: View {
     init(
         isUnread: Bool,
         isPinned: Bool,
+        isArchived: Bool = false,
         bypassMode: SessionBypassMode,
         compactionText: String?,
         shortcutIndex: Int?,
@@ -424,6 +426,7 @@ struct SessionCardHubBadgesView: View {
     ) {
         self.isUnread = isUnread
         self.isPinned = isPinned
+        self.isArchived = isArchived
         self.bypassMode = bypassMode
         self.compactionText = compactionText
         self.shortcutIndex = shortcutIndex
@@ -433,6 +436,7 @@ struct SessionCardHubBadgesView: View {
     private var hasAnyBadge: Bool {
         isUnread
             || isPinned
+            || isArchived
             || bypassMode != .off
             || (compactionText != nil && !(compactionText?.isEmpty ?? true))
             || validShortcutIndex != nil
@@ -483,6 +487,27 @@ struct SessionCardHubBadgesView: View {
                             Circle()
                                 .strokeBorder(SessionHubPalette.pinAmber.opacity(0.32), lineWidth: 0.5)
                         )
+                }
+
+                if isArchived {
+                    HStack(spacing: 2.5) {
+                        Image(systemName: "archivebox.fill")
+                            .font(.system(size: 7.5, weight: .semibold))
+                        Text(hubLocalized(l10n, "hub_badge_archived", fallback: "Archived"))
+                            .font(.system(size: 8.5, weight: .medium))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(SessionHubPalette.pinAmber.opacity(0.86))
+                    .padding(.horizontal, 5)
+                    .frame(height: 15)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(SessionHubPalette.pinAmber.opacity(0.11))
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(SessionHubPalette.pinAmber.opacity(0.28), lineWidth: 0.5)
+                    )
                 }
 
                 if bypassMode != .off {
@@ -679,6 +704,114 @@ private struct BatchBannerButton: View {
     }
 }
 
+/// Compact inline hover action capsule rendered on the right edge of a session card:
+/// archive/unarchive (primary), pin/unpin, and remove single card.
+struct SessionCardHoverActionsView: View {
+    let isPinned: Bool
+    let isArchived: Bool
+    let onToggleArchive: () -> Void
+    let onTogglePin: () -> Void
+    let onRemove: () -> Void
+    let l10n: L10n
+
+    init(
+        isPinned: Bool,
+        isArchived: Bool,
+        onToggleArchive: @escaping () -> Void,
+        onTogglePin: @escaping () -> Void,
+        onRemove: @escaping () -> Void,
+        l10n: L10n = .shared
+    ) {
+        self.isPinned = isPinned
+        self.isArchived = isArchived
+        self.onToggleArchive = onToggleArchive
+        self.onTogglePin = onTogglePin
+        self.onRemove = onRemove
+        self.l10n = l10n
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            HoverCardIconButton(
+                iconName: isArchived ? "tray.and.arrow.up" : "archivebox",
+                baseTint: isArchived ? SessionHubPalette.pinAmber : .white.opacity(0.76),
+                hoverTint: isArchived ? SessionHubPalette.pinAmber : SessionHubPalette.unreadAccent,
+                hoverFill: (isArchived ? SessionHubPalette.pinAmber : SessionHubPalette.unreadAccent).opacity(0.18),
+                tooltip: isArchived
+                    ? hubLocalized(l10n, "hub_menu_unarchive", fallback: "Unarchive Session")
+                    : hubLocalized(l10n, "hub_menu_archive", fallback: "Archive Session"),
+                action: onToggleArchive
+            )
+
+            HoverCardIconButton(
+                iconName: isPinned ? "pin.slash.fill" : "pin",
+                baseTint: isPinned ? SessionHubPalette.pinAmber : .white.opacity(0.72),
+                hoverTint: SessionHubPalette.pinAmber,
+                hoverFill: SessionHubPalette.pinAmber.opacity(0.18),
+                tooltip: isPinned
+                    ? hubLocalized(l10n, "hub_menu_unpin", fallback: "Unpin Session")
+                    : hubLocalized(l10n, "hub_menu_pin", fallback: "Pin Session"),
+                action: onTogglePin
+            )
+
+            HoverCardIconButton(
+                iconName: "xmark",
+                baseTint: .white.opacity(0.60),
+                hoverTint: SessionHubPalette.denyRed,
+                hoverFill: SessionHubPalette.denyRed.opacity(0.20),
+                tooltip: hubLocalized(l10n, "hub_menu_remove", fallback: "Remove Session"),
+                action: onRemove
+            )
+        }
+        .padding(.horizontal, 3)
+        .frame(height: 22)
+        .background(
+            Capsule(style: .continuous)
+                .fill(Color.white.opacity(0.06))
+        )
+        .overlay(
+            Capsule(style: .continuous)
+                .strokeBorder(Color.white.opacity(0.12), lineWidth: 0.6)
+        )
+        // Consume background taps inside the action capsule so missed clicks never trigger card jump.
+        .contentShape(Capsule(style: .continuous))
+        .onTapGesture {}
+    }
+}
+
+private struct HoverCardIconButton: View {
+    let iconName: String
+    let baseTint: Color
+    let hoverTint: Color
+    let hoverFill: Color
+    let tooltip: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: iconName)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(isHovered ? hoverTint : baseTint)
+                .frame(width: 20, height: 20)
+                .background(
+                    Circle()
+                        .fill(isHovered ? hoverFill : Color.clear)
+                )
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.10)) {
+                isHovered = hovering
+            }
+        }
+        .help(tooltip)
+        .accessibilityLabel(tooltip)
+    }
+}
+
 // MARK: - 5. Session Card Hub Context Menu
 
 /// Native macOS context menu items for a session card, intended to be placed
@@ -693,6 +826,7 @@ struct SessionCardHubContextMenu: View {
     let onToggleRead: () -> Void
     let onTogglePin: () -> Void
     let onToggleArchive: () -> Void
+    let onRemove: (() -> Void)?
     let onToggleBypass: () -> Void
     let onSilenceDirectory: () -> Void
     let onSilencePromptPrefix: () -> Void
@@ -708,6 +842,7 @@ struct SessionCardHubContextMenu: View {
         onToggleRead: @escaping () -> Void,
         onTogglePin: @escaping () -> Void,
         onToggleArchive: @escaping () -> Void,
+        onRemove: (() -> Void)? = nil,
         onToggleBypass: @escaping () -> Void,
         onSilenceDirectory: @escaping () -> Void,
         onSilencePromptPrefix: @escaping () -> Void,
@@ -722,6 +857,7 @@ struct SessionCardHubContextMenu: View {
         self.onToggleRead = onToggleRead
         self.onTogglePin = onTogglePin
         self.onToggleArchive = onToggleArchive
+        self.onRemove = onRemove
         self.onToggleBypass = onToggleBypass
         self.onSilenceDirectory = onSilenceDirectory
         self.onSilencePromptPrefix = onSilencePromptPrefix
@@ -754,6 +890,15 @@ struct SessionCardHubContextMenu: View {
                     : hubLocalized(l10n, "hub_menu_archive", fallback: "Archive Session"),
                 systemImage: isArchived ? "tray.and.arrow.up" : "archivebox"
             )
+        }
+
+        if let onRemove {
+            Button(role: .destructive, action: onRemove) {
+                Label(
+                    hubLocalized(l10n, "hub_menu_remove", fallback: "Remove Session"),
+                    systemImage: "trash"
+                )
+            }
         }
 
         Divider()

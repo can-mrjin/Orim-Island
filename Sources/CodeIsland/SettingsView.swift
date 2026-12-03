@@ -93,7 +93,9 @@ private let sidebarGroups: [SidebarGroup] = [
 struct SettingsView: View {
     @ObservedObject private var l10n = L10n.shared
     @State private var selectedPage: SettingsPage
-    @Environment(\.colorScheme) private var scheme
+    @State private var navigationHistory: [SettingsPage]
+    @State private var historyIndex = 0
+    @State private var isHistoryNavigation = false
     var appState: AppState?
 
     /// `initialPage` opens the window on that page (the offscreen UI gallery
@@ -101,119 +103,152 @@ struct SettingsView: View {
     init(appState: AppState? = nil, initialPage: SettingsPage = .general) {
         self.appState = appState
         _selectedPage = State(initialValue: initialPage)
+        _navigationHistory = State(initialValue: [initialPage])
+    }
+
+    private var selectedPageBinding: Binding<SettingsPage?> {
+        Binding(
+            get: { selectedPage },
+            set: { newValue in
+                if let newValue {
+                    selectedPage = newValue
+                }
+            }
+        )
     }
 
     var body: some View {
-        HStack(spacing: 0) {
-            // Left frosted sidebar (matches modern macOS System Settings)
-            VStack(spacing: 0) {
-                // Space reserved for native macOS traffic lights
-                Spacer().frame(height: 44)
+        NavigationSplitView(columnVisibility: .constant(.all)) {
+            SettingsSidebarList(selectedPage: selectedPageBinding, l10n: l10n)
+                .frame(minWidth: 202)
+                .navigationSplitViewColumnWidth(min: 202, ideal: 212, max: 228)
+                .toolbar(removing: .sidebarToggle)
+        } detail: {
+            SettingsDetailContainer(page: selectedPage, appState: appState)
+                .navigationTitle(l10n[selectedPage.rawValue])
+        }
+        .navigationSplitViewStyle(.balanced)
+        .frame(minWidth: 680, minHeight: 500)
+        .toolbar {
+            ToolbarItemGroup(placement: .navigation) {
+                Button {
+                    goBack()
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .disabled(!canGoBack)
 
-                ScrollView(.vertical, showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(Array(sidebarGroups.enumerated()), id: \.offset) { idx, group in
-                            if let header = group.resolvedTitle(l10n) {
-                                Text(header)
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(.secondary.opacity(0.8))
-                                    .padding(.leading, 18)
-                                    .padding(.top, idx == 0 ? 4 : 14)
-                                    .padding(.bottom, 5)
-                            }
-                            ForEach(group.pages) { page in
-                                SidebarNavRow(
-                                    page: page,
-                                    title: l10n[page.rawValue],
-                                    isSelected: selectedPage == page
-                                ) {
-                                    selectedPage = page
-                                }
-                            }
+                Button {
+                    goForward()
+                } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .disabled(!canGoForward)
+            }
+        }
+        .onChange(of: selectedPage) { _, _ in
+            recordNavigation()
+        }
+    }
+
+    private var canGoBack: Bool { historyIndex > 0 }
+    private var canGoForward: Bool { historyIndex < navigationHistory.count - 1 }
+
+    private func goBack() {
+        guard canGoBack else { return }
+        isHistoryNavigation = true
+        historyIndex -= 1
+        selectedPage = navigationHistory[historyIndex]
+        DispatchQueue.main.async { isHistoryNavigation = false }
+    }
+
+    private func goForward() {
+        guard canGoForward else { return }
+        isHistoryNavigation = true
+        historyIndex += 1
+        selectedPage = navigationHistory[historyIndex]
+        DispatchQueue.main.async { isHistoryNavigation = false }
+    }
+
+    private func recordNavigation() {
+        guard !isHistoryNavigation else { return }
+        if navigationHistory.last == selectedPage { return }
+        if historyIndex < navigationHistory.count - 1 {
+            navigationHistory = Array(navigationHistory.prefix(historyIndex + 1))
+        }
+        navigationHistory.append(selectedPage)
+        historyIndex = navigationHistory.count - 1
+    }
+}
+
+private struct SettingsSidebarList: View {
+    @Binding var selectedPage: SettingsPage?
+    @ObservedObject var l10n: L10n
+
+    var body: some View {
+        List(selection: $selectedPage) {
+            ForEach(Array(sidebarGroups.enumerated()), id: \.offset) { _, group in
+                if let header = group.resolvedTitle(l10n) {
+                    Section(header) {
+                        ForEach(group.pages) { page in
+                            SidebarNavRow(page: page, title: l10n[page.rawValue])
+                                .tag(page)
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 16)
+                } else {
+                    ForEach(group.pages) { page in
+                        SidebarNavRow(page: page, title: l10n[page.rawValue])
+                            .tag(page)
+                    }
                 }
             }
-            .frame(width: 198)
-            .frame(maxHeight: .infinity)
-            .background(FlowSidebarBackdrop())
-
-            // Subtle vertical hairline separator
-            Rectangle()
-                .fill(FlowSettingsPalette.rowDivider(scheme))
-                .frame(width: 0.5)
-                .ignoresSafeArea()
-
-            // Right detail surface
-            Group {
-                switch selectedPage {
-                case .general: GeneralPage()
-                case .hooks: HooksPage(appState: appState)
-                case .behavior: BehaviorPage(appState: appState)
-                case .appearance: AppearancePage()
-                case .sound: SoundPage()
-                case .mascots: MascotsPage()
-                case .shortcuts: ShortcutsPage()
-                case .remote: RemoteHostsPage()
-                case .buddy: BuddyPage()
-                case .about: AboutPage()
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .ignoresSafeArea(.container, edges: .top)
+        .listStyle(.sidebar)
+        .scrollEdgeEffectStyleSoftIfAvailable()
+        .navigationTitle(l10n["settings_title"])
+    }
+}
+
+private struct SettingsDetailContainer: View {
+    let page: SettingsPage
+    var appState: AppState?
+
+    var body: some View {
+        Group {
+            switch page {
+            case .general: GeneralPage()
+            case .hooks: HooksPage(appState: appState)
+            case .behavior: BehaviorPage(appState: appState)
+            case .appearance: AppearancePage()
+            case .sound: SoundPage()
+            case .mascots: MascotsPage()
+            case .shortcuts: ShortcutsPage()
+            case .remote: RemoteHostsPage()
+            case .buddy: BuddyPage()
+            case .about: AboutPage()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
 private struct SidebarNavRow: View {
     let page: SettingsPage
     let title: String
-    let isSelected: Bool
-    let action: () -> Void
-
-    @State private var isHovered = false
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 9) {
-                SettingsIconBadge(
-                    systemName: page.icon,
-                    topColor: page.gradientTop,
-                    bottomColor: page.gradientBottom,
-                    size: 22
-                )
-                Text(title)
-                    .font(.system(size: 13, weight: isSelected ? .medium : .regular))
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 6)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(backgroundColor)
+        HStack(spacing: 9) {
+            SettingsIconBadge(
+                systemName: page.icon,
+                topColor: page.gradientTop,
+                bottomColor: page.gradientBottom,
+                size: 20
             )
-            .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
         }
-        .buttonStyle(.plain)
-        .onHover { hovering in
-            withAnimation(.easeOut(duration: 0.12)) {
-                isHovered = hovering
-            }
-        }
-    }
-
-    private var backgroundColor: Color {
-        if isSelected {
-            return FlowSettingsPalette.sidebarSelected(scheme)
-        }
-        if isHovered {
-            return FlowSettingsPalette.sidebarHovered(scheme)
-        }
-        return .clear
+        .padding(.vertical, 2)
     }
 }

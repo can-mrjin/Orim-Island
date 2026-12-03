@@ -29,13 +29,14 @@ class SettingsWindowController {
         }
 
         let settingsView = SettingsView(appState: appState)
-        let hostingView = NSHostingView(rootView: settingsView)
+        let hostingController = NSHostingController(rootView: settingsView)
+        hostingController.sizingOptions = []
 
         let screen = NSScreen.main ?? NSScreen.screens.first
         let screenW = screen?.frame.width ?? 1440
         let screenH = screen?.frame.height ?? 900
-        let winW = min(780, screenW * 0.58)
-        let winH = min(640, screenH * 0.72)
+        let winW = max(680, min(820, screenW * 0.58))
+        let winH = max(500, min(680, screenH * 0.72))
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: winW, height: winH),
@@ -43,15 +44,20 @@ class SettingsWindowController {
             backing: .buffered,
             defer: false
         )
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .visible
+        window.titlebarAppearsTransparent = false
+        window.toolbarStyle = .automatic
         window.title = L10n.shared["settings_title"]
-        window.backgroundColor = .windowBackgroundColor
-        window.isMovableByWindowBackground = false
-        window.contentView = hostingView
-        window.contentMinSize = NSSize(width: min(640, screenW * 0.45), height: min(480, screenH * 0.5))
-        window.toolbar = nil
+        window.isMovableByWindowBackground = true
+        window.contentViewController = hostingController
+        window.minSize = NSSize(width: 680, height: 500)
+        window.setContentSize(NSSize(width: winW, height: winH))
         window.center()
+        window.setFrameAutosaveName("SettingsWindow")
+        if window.frame.width < 680 || window.frame.height < 500 {
+            window.setContentSize(NSSize(width: winW, height: winH))
+            window.center()
+        }
         window.isRestorable = false
         window.isReleasedWhenClosed = false
         window.makeKeyAndOrderFront(nil)
@@ -77,7 +83,7 @@ class SettingsWindowController {
     }
 
     static func bundleAppIcon() -> NSImage {
-        if let url = Bundle.appModule.url(forResource: "Orim IslandLogo", withExtension: "png", subdirectory: "Resources"),
+        if let url = Bundle.appModule.url(forResource: "OrimIslandLogo", withExtension: "png", subdirectory: "Resources"),
            let bundled = NSImage(contentsOf: url) {
             bundled.size = NSSize(width: 256, height: 256)
             return bundled

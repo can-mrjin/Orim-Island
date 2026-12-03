@@ -80,7 +80,7 @@ public struct SessionHubState: Sendable, Codable, Equatable {
     }
 }
 
-/// Pure, deterministic state engine for FlowIsland's Unread Indicator & Today's Session Hub.
+/// Pure, deterministic state engine for Orim Island's Unread Indicator & Today's Session Hub.
 public enum SessionHubEngine {
     /// Returns a canonical `yyyy-MM-dd` day key using the given calendar.
     public static func dayKey(for date: Date, calendar: Calendar = .current) -> String {

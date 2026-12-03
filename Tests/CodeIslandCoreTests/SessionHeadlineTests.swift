@@ -54,4 +54,21 @@ final class SessionHeadlineTests: XCTestCase {
             "no title: show nothing rather than the folder"
         )
     }
+
+    func testSanitizerFiltersInternalInterruptPlaceholdersAndBuildsPromptHeadline() {
+        XCTAssertTrue(SessionTextSanitizer.isInternalPlaceholder("[Request interrupted by user for tool use]"))
+        XCTAssertTrue(SessionTextSanitizer.isInternalPlaceholder("  [Request interrupted by user] "))
+        XCTAssertFalse(SessionTextSanitizer.isInternalPlaceholder("Fix Antigravity jump"))
+
+        XCTAssertNil(SessionTextSanitizer.cleanedPreviewText("[Request interrupted by user for tool use]"))
+        XCTAssertEqual(
+            SessionTextSanitizer.cleanedPreviewText("  Line 1\n\nLine 2  "),
+            "Line 1 Line 2"
+        )
+        XCTAssertEqual(
+            SessionTextSanitizer.fallbackPromptHeadline("## 优化一下界面显示逻辑"),
+            "优化一下界面显示逻辑"
+        )
+        XCTAssertNil(SessionTextSanitizer.fallbackPromptHeadline("[Request interrupted by user for tool use]"))
+    }
 }

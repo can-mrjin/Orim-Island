@@ -83,4 +83,68 @@ final class PanelWindowControllerTests: XCTestCase {
         XCTAssertEqual(contentMaskBox.maxY, 480, accuracy: 0.5)
         XCTAssertEqual(contentMaskBox.midX, 380, accuracy: 0.5)
     }
+
+    func testPanelSurfaceTuningKeepsDarkContrastAcrossOpacityRange() {
+        let low = PanelSurfaceTuning.liquidGlassScrimAlphas(opacity: 0.25)
+        let mid = PanelSurfaceTuning.liquidGlassScrimAlphas(opacity: 0.78)
+        let high = PanelSurfaceTuning.liquidGlassScrimAlphas(opacity: 1.00)
+
+        // Top notch bezel must stay dark enough to blend cleanly into hardware notch
+        XCTAssertGreaterThanOrEqual(low.top, 0.60)
+        XCTAssertLessThan(low.mid, mid.mid)
+        XCTAssertLessThan(mid.mid, high.mid)
+        XCTAssertLessThan(low.bottom, high.bottom)
+
+        let lowTint = PanelSurfaceTuning.liquidGlassTintAlpha(opacity: 0.25)
+        let highTint = PanelSurfaceTuning.liquidGlassTintAlpha(opacity: 1.00)
+        XCTAssertGreaterThanOrEqual(lowTint, 0.18)
+        XCTAssertLessThan(lowTint, highTint)
+        XCTAssertLessThanOrEqual(highTint, 0.90)
+    }
+
+    @MainActor
+    func testSilhouetteStageBoundsGlassSurfaceAndSkipsFlightOnAppearanceOnlyUpdate() {
+        let host = NSView(frame: .zero)
+        let stage = NotchSilhouetteStageView(hostingView: host)
+        stage.animationSpeedProvider = { 1.0 }
+        stage.frame = NSRect(x: 0, y: 0, width: 680, height: 800)
+        stage.layoutSubtreeIfNeeded()
+
+        let expanded = NotchSilhouetteTarget(
+            totalWidth: 640,
+            height: 180,
+            shoulder: 16,
+            bottomRadius: 20,
+            offsetX: 0,
+            expanded: true,
+            usesVibrancy: true,
+            strokeOpacity: 0.24,
+            materialMode: .liquidGlass,
+            panelOpacity: 0.78
+        )
+        stage.updateSilhouette(to: expanded, animated: false)
+
+        if let surfaceFrame = stage.currentGlassSurfaceFrame {
+            XCTAssertEqual(surfaceFrame.width, 640, accuracy: 2.0)
+            XCTAssertEqual(surfaceFrame.height, 180, accuracy: 2.0)
+            XCTAssertEqual(surfaceFrame.maxY, 800, accuracy: 2.0)
+        }
+
+        // Changing opacity or material alone must NOT launch a 90-keyframe geometry flight.
+        var tweaked = expanded
+        tweaked.panelOpacity = 0.45
+        stage.updateSilhouette(to: tweaked, animated: true)
+        XCTAssertFalse(stage.isFlightActive)
+    }
+
+    @MainActor
+    func testBundledAppIconAndRepoVersionResolveCleanly() {
+        XCTAssertNotNil(
+            Bundle.appModule.url(forResource: "OrimIslandLogo", withExtension: "png", subdirectory: "Resources"),
+            "Settings and About views depend on OrimIslandLogo.png in Bundle.appModule"
+        )
+        XCTAssertNotEqual(AppVersion.current, AppVersion.fallback)
+        let icon = SettingsWindowController.bundleAppIcon()
+        XCTAssertEqual(icon.size, NSSize(width: 256, height: 256))
+    }
 }

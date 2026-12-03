@@ -284,6 +284,8 @@ class PanelWindowController: NSObject, NSWindowDelegate {
     private var lastDisplayChoice = ""
     private var lastNotchHeightMode = SettingsDefaults.notchHeightMode
     private var lastCustomNotchHeight = SettingsDefaults.customNotchHeight
+    private var lastPanelMaterialMode = PanelMaterialMode(storedValue: SettingsDefaults.panelMaterialMode)
+    private var lastPanelOpacity = SettingsDefaults.panelOpacity
     private var lastLayoutSettingsSnapshot: LayoutSettingsSnapshot?
 
     init(appState: AppState) {
@@ -339,6 +341,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         )
         panel.isFloatingPanel = true
         panel.acceptsMouseMovedEvents = true
+        panel.appearance = NSAppearance(named: .darkAqua)
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 2)
         panel.backgroundColor = .clear
         panel.isOpaque = false
@@ -652,6 +655,8 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         lastDisplayChoice = SettingsManager.shared.displayChoice
         lastNotchHeightMode = SettingsManager.shared.notchHeightMode.rawValue
         lastCustomNotchHeight = SettingsManager.shared.customNotchHeight
+        lastPanelMaterialMode = SettingsManager.shared.panelMaterialMode
+        lastPanelOpacity = SettingsManager.shared.panelOpacity
         lastLayoutSettingsSnapshot = LayoutSettingsSnapshot.current()
         let observer = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification,
@@ -663,6 +668,13 @@ class PanelWindowController: NSObject, NSWindowDelegate {
                 let newChoice = SettingsManager.shared.displayChoice
                 let newHeightMode = SettingsManager.shared.notchHeightMode.rawValue
                 let newCustomHeight = SettingsManager.shared.customNotchHeight
+                let newMaterialMode = SettingsManager.shared.panelMaterialMode
+                let newPanelOpacity = SettingsManager.shared.panelOpacity
+                if newMaterialMode != self.lastPanelMaterialMode || abs(newPanelOpacity - self.lastPanelOpacity) > 0.0001 {
+                    self.lastPanelMaterialMode = newMaterialMode
+                    self.lastPanelOpacity = newPanelOpacity
+                    self.stageView?.updateAppearance(materialMode: newMaterialMode, panelOpacity: newPanelOpacity)
+                }
                 if newChoice != self.lastDisplayChoice {
                     self.lastDisplayChoice = newChoice
                     self.lastLayoutSettingsSnapshot = LayoutSettingsSnapshot.current()

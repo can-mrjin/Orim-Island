@@ -433,6 +433,8 @@ struct NotchPanelView: View {
         } else {
             h = notchHeight
         }
+        let clampedOpacity = SettingsManager.shared.panelOpacity
+        let stroke: Float = shouldShowExpanded ? NotchSilhouetteStageView.expandedStrokeOpacity(for: panelMaterialMode) : 0
         return NotchSilhouetteTarget(
             totalWidth: silhouetteTotalWidth,
             height: h,
@@ -440,8 +442,10 @@ struct NotchPanelView: View {
             bottomRadius: silhouetteBottomRadius,
             offsetX: quotaReserve.shift,
             expanded: shouldShowExpanded,
-            usesVibrancy: panelMaterialMode == .vibrancy,
-            strokeOpacity: shouldShowExpanded ? (panelMaterialMode == .vibrancy ? 0.14 : 0.08) : 0
+            usesVibrancy: panelMaterialMode.isGlassSurface,
+            strokeOpacity: stroke,
+            materialMode: panelMaterialMode,
+            panelOpacity: clampedOpacity
         )
     }
 
@@ -553,31 +557,12 @@ struct NotchPanelView: View {
                 .frame(width: silhouetteTotalWidth, height: panelHeight)
                 .background {
                     if !usesStageMask {
-                        ZStack {
-                            if shouldShowExpanded && panelMaterialMode == .vibrancy {
-                                NotchVisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
-                                    .overlay(
-                                        LinearGradient(
-                                            colors: [
-                                                Color.black.opacity(0.92),
-                                                Color.black.opacity(0.56),
-                                                Color.black.opacity(0.64),
-                                            ],
-                                            startPoint: .top,
-                                            endPoint: .bottom
-                                        )
-                                    )
-                                    .clipShape(islandShape)
-                            } else {
-                                islandShape
-                                    .fill(.black)
-                            }
-                            islandShape
-                                .stroke(
-                                    .white.opacity(shouldShowExpanded ? (panelMaterialMode == .vibrancy ? 0.14 : 0.08) : 0),
-                                    lineWidth: 0.75
-                                )
-                        }
+                        NonStageIslandBackdrop(
+                            islandShape: islandShape,
+                            shouldShowExpanded: shouldShowExpanded,
+                            panelMaterialMode: panelMaterialMode,
+                            bottomRadius: silhouetteBottomRadius
+                        )
                     }
                 }
                 .overlay(alignment: .top) {
@@ -934,6 +919,9 @@ struct NotchPanelView: View {
             .onChange(of: rightWingWidth) { _, _ in
                 syncIslandMetricsToAppState()
             }
+            .onChange(of: panelMaterialModeRaw) { _, _ in
+                syncIslandMetricsToAppState(animated: false)
+            }
             .offset(y: curtainOffset)
             .opacity(curtainOpacity)
             .onChange(of: showToolStatus) { _, newValue in
@@ -1000,6 +988,7 @@ struct NotchPanelView: View {
         .environment(\.sessionGroupingTabsRoom, SessionGroupingTabsLayout.room(
             panelWidth: panelWidth, notchWidth: notchW, hasNotch: hasNotch
         ))
+        .environment(\.notchGlassSurface, panelMaterialMode.isGlassSurface)
         // When GPU Core Animation stage (`NotchSilhouetteStageView`) drives the
         // 120 Hz expand/collapse silhouette, never run a second fighting SwiftUI
         // spring on the root VStack (that double-animated inner frames and caused
@@ -1011,6 +1000,53 @@ struct NotchPanelView: View {
     }
 }
 
+
+/// Isolated fallback backdrop view for non-stage renders (`UIGalleryHarness` / tests)
+/// so live `PanelWindowController` mode never invalidates `NotchPanelView` on opacity drags.
+private struct NonStageIslandBackdrop: View {
+    let islandShape: NotchPanelShape
+    let shouldShowExpanded: Bool
+    let panelMaterialMode: PanelMaterialMode
+    let bottomRadius: CGFloat
+    @AppStorage(SettingsKey.panelOpacity) private var panelOpacity = SettingsDefaults.panelOpacity
+
+    var body: some View {
+        ZStack {
+            if shouldShowExpanded && panelMaterialMode == .liquidGlass {
+                NotchLiquidGlassView(
+                    opacity: PanelOpacity.clamped(panelOpacity),
+                    cornerRadius: bottomRadius
+                )
+                .clipShape(islandShape)
+            } else if shouldShowExpanded && panelMaterialMode == .vibrancy {
+                let a = PanelSurfaceTuning.vibrancyScrimAlphas(opacity: panelOpacity)
+                NotchVisualEffectView(material: .hudWindow, blendingMode: .behindWindow)
+                    .overlay(
+                        LinearGradient(
+                            colors: [
+                                Color.black.opacity(Double(a.top)),
+                                Color.black.opacity(Double(a.mid)),
+                                Color.black.opacity(Double(a.bottom)),
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .clipShape(islandShape)
+            } else {
+                islandShape.fill(.black)
+            }
+            islandShape.stroke(
+                .white.opacity(
+                    shouldShowExpanded
+                        ? (panelMaterialMode == .liquidGlass ? 0.24 : (panelMaterialMode == .vibrancy ? 0.16 : 0.08))
+                        : 0
+                ),
+                lineWidth: panelMaterialMode == .liquidGlass ? 0.9 : 0.75
+            )
+        }
+    }
+}
 
 // MARK: - Multi-agent compact bar badges
 
@@ -1150,6 +1186,7 @@ private struct CompactLeftWing: View {
 private struct ExpandedHeaderFilterStrip: View {
     var appState: AppState
     @ObservedObject private var l10n = L10n.shared
+    @Environment(\.notchGlassSurface) private var isGlass
 
     private func label(for item: SessionHubFilter) -> String {
         switch item {
@@ -1196,25 +1233,36 @@ private struct ExpandedHeaderFilterStrip: View {
                         }
                         Text(label(for: item))
                             .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? .white : .white.opacity(0.60))
+                            .foregroundStyle(isSelected ? .white : .white.opacity(isGlass ? 0.80 : 0.60))
                             .lineLimit(1)
                         if cnt > 0 {
                             Text("\(cnt)")
                                 .font(.system(size: 9.5, weight: .semibold, design: .rounded))
                                 .monospacedDigit()
-                                .foregroundStyle(isSelected ? .white.opacity(0.90) : .white.opacity(0.45))
+                                .foregroundStyle(isSelected ? .white.opacity(0.94) : .white.opacity(isGlass ? 0.68 : 0.45))
                                 .lineLimit(1)
                         }
                     }
                     .padding(.horizontal, 6.5)
                     .padding(.vertical, 3)
                     .background(
-                        Capsule(style: .continuous)
-                            .fill(isSelected ? Color.white.opacity(0.14) : Color.white.opacity(0.04))
+                        ZStack {
+                            if isGlass {
+                                Capsule(style: .continuous)
+                                    .fill(Color.black.opacity(isSelected ? 0.34 : 0.18))
+                            }
+                            Capsule(style: .continuous)
+                                .fill(Color.white.opacity(isSelected ? (isGlass ? 0.22 : 0.14) : (isGlass ? 0.08 : 0.04)))
+                        }
                     )
                     .overlay(
                         Capsule(style: .continuous)
-                            .strokeBorder(Color.white.opacity(isSelected ? 0.16 : 0.05), lineWidth: 0.5)
+                            .strokeBorder(
+                                isGlass
+                                    ? (isSelected ? NotchGlassStyleTokens.pillSelectedBorder : NotchGlassStyleTokens.pillIdleBorder)
+                                    : (isSelected ? NotchGlassStyleTokens.plainSelectedBorder : NotchGlassStyleTokens.plainIdleBorder),
+                                lineWidth: isGlass ? 0.65 : 0.5
+                            )
                     )
                 }
                 .buttonStyle(.plain)
@@ -1294,6 +1342,10 @@ private struct SessionGroupingTabsRoomKey: EnvironmentKey {
     static let defaultValue: CGFloat = .infinity
 }
 
+private struct NotchGlassSurfaceKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
 extension EnvironmentValues {
     /// Width the expanded header leaves the grouping tabs
     /// (SessionGroupingTabsLayout.room), set by NotchPanelView.
@@ -1301,6 +1353,55 @@ extension EnvironmentValues {
         get { self[SessionGroupingTabsRoomKey.self] }
         set { self[SessionGroupingTabsRoomKey.self] = newValue }
     }
+
+    /// True when the expanded panel renders a translucent glass surface (`.vibrancy` or `.liquidGlass`).
+    var notchGlassSurface: Bool {
+        get { self[NotchGlassSurfaceKey.self] }
+        set { self[NotchGlassSurfaceKey.self] = newValue }
+    }
+}
+
+private enum NotchGlassStyleTokens {
+    static let pillSelectedBorder = LinearGradient(
+        colors: [.white.opacity(0.34), .white.opacity(0.12)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let pillIdleBorder = LinearGradient(
+        colors: [.white.opacity(0.16), .white.opacity(0.05)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let plainSelectedBorder = LinearGradient(
+        colors: [.white.opacity(0.16), .white.opacity(0.16)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let plainIdleBorder = LinearGradient(
+        colors: [.white.opacity(0.05), .white.opacity(0.05)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let iconHoverBorder = LinearGradient(
+        colors: [.white.opacity(0.32), .white.opacity(0.05)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let iconIdleBorder = LinearGradient(
+        colors: [.white.opacity(0.18), .white.opacity(0.05)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let cardHoverBorder = LinearGradient(
+        colors: [.white.opacity(0.26), .white.opacity(0.08)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
+    static let cardIdleBorder = LinearGradient(
+        colors: [.white.opacity(0.15), .white.opacity(0.04)],
+        startPoint: .top,
+        endPoint: .bottom
+    )
 }
 
 /// Right side: project name + session count (detailed) or just count (simple)
@@ -1544,15 +1645,40 @@ private struct GPUShimmerTextView: NSViewRepresentable {
     let nsColor: NSColor
     let font: NSFont
     let animate: Bool
+    var alignment: CATextLayerAlignmentMode = .right
+    var baseAlpha: CGFloat = 0.55
+    var midAlpha: CGFloat = 0.82
+    var peakAlpha: CGFloat = 0.98
+    var duration: CFTimeInterval = 2.0
 
     func makeNSView(context: Context) -> GPUShimmerHostNSView {
         let view = GPUShimmerHostNSView()
-        view.configure(text: text, color: nsColor, font: font, animate: animate)
+        view.configure(
+            text: text,
+            color: nsColor,
+            font: font,
+            animate: animate,
+            alignment: alignment,
+            baseAlpha: baseAlpha,
+            midAlpha: midAlpha,
+            peakAlpha: peakAlpha,
+            duration: duration
+        )
         return view
     }
 
     func updateNSView(_ nsView: GPUShimmerHostNSView, context: Context) {
-        nsView.configure(text: text, color: nsColor, font: font, animate: animate)
+        nsView.configure(
+            text: text,
+            color: nsColor,
+            font: font,
+            animate: animate,
+            alignment: alignment,
+            baseAlpha: baseAlpha,
+            midAlpha: midAlpha,
+            peakAlpha: peakAlpha,
+            duration: duration
+        )
     }
 
     static func dismantleNSView(_ nsView: GPUShimmerHostNSView, coordinator: ()) {
@@ -1564,7 +1690,18 @@ private final class GPUShimmerHostNSView: NSView {
     private let gradientLayer = CAGradientLayer()
     private let textMaskLayer = CATextLayer()
     private var lastText = ""
+    private var lastFont: NSFont?
+    private var lastColor: NSColor?
+    private var lastAlignment: CATextLayerAlignmentMode?
+    private var lastBaseAlpha: CGFloat = -1
+    private var lastMidAlpha: CGFloat = -1
+    private var lastPeakAlpha: CGFloat = -1
+    private var lastDuration: CFTimeInterval = -1
+    private var lastAnimated: Bool?
     private var wantsAnimation = false
+    private var shimmerDuration: CFTimeInterval = 2.0
+
+    override var isOpaque: Bool { false }
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1581,6 +1718,8 @@ private final class GPUShimmerHostNSView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window != nil {
@@ -1595,11 +1734,19 @@ private final class GPUShimmerHostNSView: NSView {
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
         textMaskLayer.contentsScale = scale
         gradientLayer.frame = bounds
-        // Vertically center the glyph box inside the 16pt slot
-        let textH: CGFloat = 14
+        let font = lastFont ?? NSFont.systemFont(ofSize: 11)
+        let textH = ceil(font.ascender - font.descender) + 2
         textMaskLayer.frame = CGRect(x: 0, y: (bounds.height - textH) / 2 - 1, width: bounds.width, height: textH)
         CATransaction.commit()
         ensureShimmerAnimationIfNeeded()
+    }
+
+    private func adaptiveShimmerFrameRateRange() -> CAFrameRateRange {
+        let screenFPS = Float(FrameTicker.clampedRefreshRate(
+            window?.screen?.maximumFramesPerSecond ?? FrameTicker.shared.targetRefreshRate
+        ))
+        let maxFPS = min(60, screenFPS)
+        return CAFrameRateRange(minimum: 30, maximum: maxFPS, preferred: maxFPS)
     }
 
     private func ensureShimmerAnimationIfNeeded() {
@@ -1608,11 +1755,11 @@ private final class GPUShimmerHostNSView: NSView {
             let anim = CABasicAnimation(keyPath: "locations")
             anim.fromValue = [-0.8, -0.55, -0.35, -0.20, -0.05, 0.15, 0.4]
             anim.toValue = [0.6, 0.85, 1.05, 1.20, 1.35, 1.55, 1.8]
-            anim.duration = 2.0
+            anim.duration = shimmerDuration
             anim.repeatCount = .infinity
             anim.isRemovedOnCompletion = false
             anim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            anim.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+            anim.preferredFrameRateRange = adaptiveShimmerFrameRateRange()
             gradientLayer.locations = [0.0, 0.25, 0.42, 0.50, 0.58, 0.75, 1.0]
             gradientLayer.add(anim, forKey: "shimmerSweep")
         }
@@ -1620,35 +1767,78 @@ private final class GPUShimmerHostNSView: NSView {
 
     func stopShimmer() {
         wantsAnimation = false
+        lastAnimated = false
         gradientLayer.removeAnimation(forKey: "shimmerSweep")
     }
 
-    func configure(text: String, color: NSColor, font: NSFont, animate: Bool) {
+    func configure(
+        text: String,
+        color: NSColor,
+        font: NSFont,
+        animate: Bool,
+        alignment: CATextLayerAlignmentMode = .right,
+        baseAlpha: CGFloat = 0.55,
+        midAlpha: CGFloat = 0.82,
+        peakAlpha: CGFloat = 0.98,
+        duration: CFTimeInterval = 2.0
+    ) {
+        let appearanceChanged = lastText != text
+            || lastFont != font
+            || lastColor != color
+            || lastAlignment != alignment
+            || abs(lastBaseAlpha - baseAlpha) > 0.001
+            || abs(lastMidAlpha - midAlpha) > 0.001
+            || abs(lastPeakAlpha - peakAlpha) > 0.001
+            || abs(lastDuration - duration) > 0.001
+            || lastAnimated != animate
+        guard appearanceChanged else { return }
+
+        let durationChanged = abs(lastDuration - duration) > 0.001
+        shimmerDuration = duration
+        lastColor = color
+        lastBaseAlpha = baseAlpha
+        lastMidAlpha = midAlpha
+        lastPeakAlpha = peakAlpha
+        lastDuration = duration
+        lastAnimated = animate
+
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let base = color.withAlphaComponent(0.55).cgColor
-        let mid = NSColor.white.withAlphaComponent(0.82).cgColor
-        let peak = NSColor.white.withAlphaComponent(0.98).cgColor
-        gradientLayer.colors = [base, base, mid, peak, mid, base, base]
         if text != lastText {
             lastText = text
             textMaskLayer.string = text
+        }
+        if lastFont != font {
+            lastFont = font
             textMaskLayer.font = font
             textMaskLayer.fontSize = font.pointSize
+            needsLayout = true
+        }
+        if lastAlignment != alignment {
+            lastAlignment = alignment
+            textMaskLayer.alignmentMode = alignment
+        }
+        if animate {
+            let base = color.withAlphaComponent(baseAlpha).cgColor
+            let mid = NSColor.white.withAlphaComponent(midAlpha).cgColor
+            let peak = NSColor.white.withAlphaComponent(peakAlpha).cgColor
+            gradientLayer.colors = [base, base, mid, peak, mid, base, base]
+        } else {
+            let staticColor = color.withAlphaComponent(max(baseAlpha, 0.80)).cgColor
+            gradientLayer.colors = [staticColor, staticColor]
+            gradientLayer.locations = [0, 1]
         }
         CATransaction.commit()
 
         if animate {
             wantsAnimation = true
+            if durationChanged {
+                gradientLayer.removeAnimation(forKey: "shimmerSweep")
+            }
             ensureShimmerAnimationIfNeeded()
         } else {
             wantsAnimation = false
             gradientLayer.removeAnimation(forKey: "shimmerSweep")
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            gradientLayer.colors = [color.withAlphaComponent(0.90).cgColor, color.withAlphaComponent(0.90).cgColor]
-            gradientLayer.locations = [0, 1]
-            CATransaction.commit()
         }
     }
 }
@@ -1896,6 +2086,7 @@ struct NotchIconButton: View {
     var accessibilityTitle: String? = nil
     let action: () -> Void
     @State private var hovering = false
+    @Environment(\.notchGlassSurface) private var isGlass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
 
@@ -1907,12 +2098,26 @@ struct NotchIconButton: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(tint.opacity(isEnabled ? (hovering ? 1.0 : 0.85) : 0.3))
+                .foregroundStyle(tint.opacity(isEnabled ? (hovering ? 1.0 : (isGlass ? 0.92 : 0.85)) : 0.3))
                 .frame(width: Self.circleSize, height: Self.circleSize)
                 .background(
-                    Circle()
-                        .fill(tint.opacity(isEnabled && hovering ? 0.2 : 0.08))
+                    ZStack {
+                        if isGlass {
+                            Circle().fill(Color.black.opacity(isEnabled && hovering ? 0.34 : 0.18))
+                        }
+                        Circle()
+                            .fill(tint.opacity(isEnabled && hovering ? (isGlass ? 0.24 : 0.2) : (isGlass ? 0.12 : 0.08)))
+                    }
                 )
+                .overlay {
+                    if isGlass {
+                        Circle()
+                            .strokeBorder(
+                                hovering ? NotchGlassStyleTokens.iconHoverBorder : NotchGlassStyleTokens.iconIdleBorder,
+                                lineWidth: 0.6
+                            )
+                    }
+                }
                 .scaleEffect(isEnabled && hovering && !reduceMotion ? 1.1 : 1.0)
                 .frame(width: Self.hitSize, height: Self.hitSize)
                 .contentShape(Rectangle())
@@ -1965,11 +2170,10 @@ private struct ExpandedHeaderControls: View {
                 let tooltip = count > 0
                     ? "\(l10n["hub_show_archived"]) (\(count))"
                     : l10n["hub_show_archived"]
-                NotchIconButton(
-                    icon: appState.hubShowArchived ? "archivebox.fill" : "archivebox",
-                    tint: appState.hubShowArchived ? Color(red: 1.0, green: 0.76, blue: 0.28) : .white,
-                    tooltip: tooltip,
-                    accessibilityTitle: tooltip
+                ArchivedHeaderTogglePill(
+                    count: count,
+                    isActive: appState.hubShowArchived,
+                    tooltip: tooltip
                 ) {
                     appState.hubShowArchived.toggle()
                 }
@@ -2014,6 +2218,66 @@ private struct ExpandedHeaderControls: View {
         .animation(reduceMotion ? nil : NotchAnimation.micro, value: quit.isArmed)
         .animation(reduceMotion ? nil : NotchAnimation.micro, value: showsRemoveIdle)
         .animation(reduceMotion ? nil : NotchAnimation.micro, value: showsArchivedToggle)
+    }
+}
+
+/// Compact pill button in the expanded header for toggling archived session visibility
+/// with an inline archived count so it clearly contrasts with the trash button.
+private struct ArchivedHeaderTogglePill: View {
+    let count: Int
+    let isActive: Bool
+    let tooltip: String
+    let action: () -> Void
+
+    @State private var hovering = false
+    @Environment(\.notchGlassSurface) private var isGlass
+
+    private static let amber = Color(red: 1.0, green: 0.76, blue: 0.28)
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3.5) {
+                Image(systemName: isActive ? "archivebox.fill" : "archivebox")
+                    .font(.system(size: 10, weight: .semibold))
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(isActive ? Self.amber : .white.opacity(hovering ? 1.0 : (isGlass ? 0.90 : 0.80)))
+            .padding(.horizontal, count > 0 ? 7 : 6)
+            .frame(height: NotchIconButton.circleSize)
+            .background(
+                ZStack {
+                    if isGlass {
+                        Capsule(style: .continuous).fill(Color.black.opacity(hovering || isActive ? 0.34 : 0.18))
+                    }
+                    Capsule(style: .continuous)
+                        .fill(
+                            isActive
+                                ? Self.amber.opacity(hovering ? 0.24 : 0.16)
+                                : Color.white.opacity(hovering ? (isGlass ? 0.22 : 0.16) : (isGlass ? 0.10 : 0.07))
+                        )
+                }
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(
+                        isActive
+                            ? Self.amber.opacity(hovering ? 0.55 : 0.38)
+                            : Color.white.opacity(hovering ? 0.22 : 0.10),
+                        lineWidth: 0.6
+                    )
+            )
+            .frame(minHeight: NotchIconButton.hitSize)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(NotchAnimation.micro) { hovering = h } }
+        .help(tooltip)
+        .accessibilityLabel(tooltip)
     }
 }
 
@@ -3483,10 +3747,10 @@ private struct QuestionBar: View {
                         .onAppear { otherFocused = true }
                     }
                 }
-                .padding(.horizontal, 14)
+                .padding(.horizontal, 8)
             }
-            // The scroller runs along the panel's edge, not over the rows.
-            .padding(.horizontal, -14)
+            // The scroller sits in the outer gutter without reaching the panel's 5pt edge strip.
+            .padding(.horizontal, -8)
         } else {
             // No options — text input only
             answerField($wizard.textInput, focus: $isFocused, onSubmit: submitFreeText)
@@ -4907,24 +5171,19 @@ private struct SessionIdentityLine: View {
     let sessionFontSize: CGFloat
     let sessionColor: Color
     let dividerColor: Color
+    var allowsPromptFallback: Bool = true
     @AppStorage(SettingsKey.showGitBranch) private var showGitBranch = SettingsDefaults.showGitBranch
     @AppStorage(SettingsKey.showProjectName) private var showProjectName = SettingsDefaults.showProjectName
 
-    private var displaySessionId: String { session.displaySessionId(sessionId: sessionId) }
-
     var body: some View {
-        // With the status chip beside it the row can run out of room at large
-        // text sizes. The short id goes first then: a name read whole beats an
-        // id. A name too long either way keeps the id and truncates, as before.
-        ViewThatFits(in: .horizontal) {
-            line(showsShortId: true)
-            line(showsShortId: false)
-            line(showsShortId: true)
-        }
+        line
     }
 
-    private func line(showsShortId: Bool) -> some View {
+    private var line: some View {
         let headline = session.headline(showProjectName: showProjectName)
+        let promptFallback = (headline.trailingSessionLabel == nil && headline.kind == .project && allowsPromptFallback)
+            ? SessionTextSanitizer.fallbackPromptHeadline(session.lastUserPrompt)
+            : nil
         return HStack(spacing: 4) {
             if headline.kind == .project {
                 ProjectNameLink(
@@ -4973,11 +5232,17 @@ private struct SessionIdentityLine: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .layoutPriority(1)
-            } else if showsShortId {
-                Text("#\(shortSessionId(displaySessionId))")
-                    .font(.system(size: sessionFontSize - 0.5, weight: .regular, design: .monospaced))
-                    .foregroundStyle(sessionColor.opacity(0.45))
-                    .fixedSize()
+            } else if let promptFallback {
+                Text("·")
+                    .font(.system(size: sessionFontSize, weight: .semibold))
+                    .foregroundStyle(dividerColor)
+
+                Text(promptFallback)
+                    .font(.system(size: projectFontSize - 0.5, weight: .medium))
+                    .foregroundStyle(sessionColor.opacity(0.82))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
             }
         }
     }
@@ -5319,6 +5584,7 @@ private struct SessionCard: View {
     @AppStorage(SettingsKey.showTaskProgress) private var showTaskProgress = SettingsDefaults.showTaskProgress
     @AppStorage(SettingsKey.taskProgressStyle) private var taskProgressStyleRaw = SettingsDefaults.taskProgressStyle
     @AppStorage(SettingsKey.panelAccentTheme) private var panelAccentThemeRaw = SettingsDefaults.panelAccentTheme
+    @Environment(\.notchGlassSurface) private var isGlassSurface
     @AppStorage(SettingsKey.showSessionRecap) private var showSessionRecap = SettingsDefaults.showSessionRecap
     @AppStorage(SettingsKey.showModelLabel) private var showModelLabel = SettingsDefaults.showModelLabel
     @AppStorage(SettingsKey.showProjectName) private var showProjectName = SettingsDefaults.showProjectName
@@ -5375,7 +5641,23 @@ private struct SessionCard: View {
         }
     }
 
+    private var shouldShowTerminalBadge: Bool {
+        !(session.isNativeAppMode && !session.isRemote && session.multiplexerLabel == nil)
+    }
+
+    private var hoverActionsView: some View {
+        SessionCardHoverActionsView(
+            isPinned: appState.isSessionPinned(sessionId),
+            isArchived: appState.isSessionArchived(sessionId),
+            onToggleArchive: { appState.toggleSessionArchive(sessionId) },
+            onTogglePin: { appState.toggleSessionPin(sessionId) },
+            onRemove: { appState.removeSingleSessionCard(sessionId) },
+            l10n: L10n.shared
+        )
+    }
+
     var body: some View {
+        let isArchived = !isCompletion && appState.isSessionArchived(sessionId)
         Group {
             if isMinimalRow {
                 minimalBody
@@ -5385,6 +5667,7 @@ private struct SessionCard: View {
                 comfortableBody
             }
         }
+        .opacity(isArchived && !markedForRemoval ? 0.74 : 1.0)
         .modifier(ReplyLinks())
         .offset(x: failureShakeOffset)
         .contentShape(Rectangle())
@@ -5400,6 +5683,7 @@ private struct SessionCard: View {
                 onToggleRead: { appState.toggleSessionRead(sessionId) },
                 onTogglePin: { appState.toggleSessionPin(sessionId) },
                 onToggleArchive: { appState.toggleSessionArchive(sessionId) },
+                onRemove: { appState.removeSingleSessionCard(sessionId) },
                 onToggleBypass: { appState.toggleSessionBypass(sessionId) },
                 onSilenceDirectory: { appState.silenceDirectory(forSession: sessionId) },
                 onSilencePromptPrefix: { appState.silencePromptPrefix(forSession: sessionId) },
@@ -5444,18 +5728,25 @@ private struct SessionCard: View {
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                HStack(spacing: 5) {
-                    if showToolStatus, let tool = session.currentTool, session.status != .idle {
-                        Text(ToolNameDisplay.localizedActivityVerb(tool: tool, status: session.status))
+                if hovering && !isCompletion {
+                    hoverActionsView
+                        .transition(.opacity)
+                } else {
+                    HStack(spacing: 5) {
+                        if showToolStatus, let tool = session.currentTool, session.status != .idle {
+                            Text(ToolNameDisplay.localizedActivityVerb(tool: tool, status: session.status))
+                                .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
+                                .foregroundStyle(.white.opacity(0.56))
+                                .lineLimit(1)
+                        }
+                        if shouldShowTerminalBadge {
+                            TerminalBadge(session: session)
+                        }
+                        Text(timeAgo(session.lastActivity))
                             .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
-                            .foregroundStyle(.white.opacity(0.56))
-                            .lineLimit(1)
+                            .foregroundStyle(.white.opacity(0.42))
+                            .fixedSize()
                     }
-                    TerminalBadge(session: session)
-                    Text(timeAgo(session.startTime))
-                        .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
-                        .foregroundStyle(.white.opacity(0.42))
-                        .fixedSize()
                 }
             }
             if needsAttention {
@@ -5478,12 +5769,51 @@ private struct SessionCard: View {
 
     // MARK: Comfortable card
 
+    private var sanitizedRecentMessages: [ChatMessage] {
+        session.recentMessages.filter { msg in
+            !(msg.isUser && SessionTextSanitizer.isInternalPlaceholder(msg.text))
+        }
+    }
+
+    private var comfortableVisibleMessages: [ChatMessage] {
+        let suppressHistoryForRecap = isQuietIdleCard && showSessionRecap && session.visibleRecap != nil
+        if suppressHistoryForRecap { return [] }
+        let base = sanitizedRecentMessages
+        if isQuietIdleCard {
+            if let latestReply = base.last(where: { !$0.isUser }) {
+                return [latestReply]
+            }
+            return Array(base.suffix(1))
+        }
+        return session.status != .idle
+            ? Array(base.suffix(2))
+            : base
+    }
+
     private var comfortableBody: some View {
-        HStack(alignment: .top, spacing: 10) {
-            mascotColumn
+        let cleanPrompt = SessionTextSanitizer.cleanedPreviewText(session.lastUserPrompt)
+        let visibleMessages = comfortableVisibleMessages
+        let live = liveRow
+        let hasLiveIndicator = live != nil && showToolStatus
+        let hasRecap = showSessionRecap && session.visibleRecap != nil
+        let showsPromptLine = cleanPrompt != nil && visibleMessages.isEmpty && !hasRecap
+        let showsInterruptedSummary = visibleMessages.isEmpty && !showsPromptLine && !hasLiveIndicator && !hasRecap && session.interrupted
+        let hasSecondaryRows = (session.status == .waitingApproval && approvalQueueIndex != nil)
+            || showsExternalCursorQuestion
+            || (showTaskProgress && !session.agentTasks.isEmpty)
+            || showsQuestionWaitingRow
+            || showsPromptLine
+            || !visibleMessages.isEmpty
+            || hasLiveIndicator
+            || showsInterruptedSummary
+            || (showAgentDetails && !session.subagents.isEmpty)
+            || hasRecap
+
+        return HStack(alignment: hasSecondaryRows ? .top : .center, spacing: 10) {
+            mascotColumn(topPadding: hasSecondaryRows ? 2 : 0)
 
             VStack(alignment: .leading, spacing: 5) {
-                comfortableHeader
+                comfortableHeader(allowsPromptFallback: !showsPromptLine)
 
                 // Inline approval controls (when user keeps panel in session list)
                 if session.status == .waitingApproval, let idx = approvalQueueIndex {
@@ -5510,11 +5840,11 @@ private struct SessionCard: View {
                 }
 
                 // Session title: first user prompt (hide when detailed mode shows chat history)
-                if let prompt = session.lastUserPrompt, session.recentMessages.isEmpty {
+                if showsPromptLine, let prompt = cleanPrompt {
                     SessionGlyphLine(kind: .prompt, text: prompt, fontSize: fontSize)
                 }
 
-                chatAndLiveRows
+                chatAndLiveRows(visibleMessages: visibleMessages, live: live, showsInterruptedSummary: showsInterruptedSummary)
 
                 // Tree-branch visualization for subagents & Swarm workers (user-configurable
                 // via "Show Agent Details" toggle in Appearance settings).
@@ -5543,16 +5873,17 @@ private struct SessionCard: View {
                     .fixedSize(horizontal: false, vertical: isCompletion)
                 }
             }
+            .frame(minHeight: hasSecondaryRows ? nil : 36, alignment: .leading)
         }
         .padding(.leading, 14)
         .padding(.trailing, 14)
-        .padding(.vertical, isQuietIdleCard ? 7 : 10)
+        .padding(.vertical, 9)
         .background(cardBackground(cornerRadius: 10))
         .padding(.horizontal, 6)
     }
 
-    /// Character + subagent icons.
-    private var mascotColumn: some View {
+    /// Character + subagent icons (kept steady across thinking/tool transitions).
+    private func mascotColumn(topPadding: CGFloat) -> some View {
         VStack(spacing: 3) {
             MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 32, animate: session.effectiveDisplayStatus != .idle)
             if showAgentDetails && !session.subagents.isEmpty {
@@ -5573,6 +5904,7 @@ private struct SessionCard: View {
                 }
             }
         }
+        .padding(.top, topPadding)
         .frame(width: 36)
     }
 
@@ -5624,8 +5956,9 @@ private struct SessionCard: View {
     }
 
     /// Clean Vibe Island-style header: glowing status dot only when active/unread, crisp SF Pro title, calm right metadata.
-    private var comfortableHeader: some View {
+    private func comfortableHeader(allowsPromptFallback: Bool) -> some View {
         let isUnread = appState.isSessionUnread(sessionId)
+        let isArchived = appState.isSessionArchived(sessionId)
         let isRestingUnread = isUnread && (cardStatus == .idle || cardStatus == .done)
         let dotColor: Color = isRestingUnread
             ? Self.unreadFrameColor
@@ -5648,7 +5981,8 @@ private struct SessionCard: View {
                 projectColor: .white.opacity(0.95),
                 sessionFontSize: fontSize + 0.5,
                 sessionColor: .white.opacity(0.68),
-                dividerColor: .white.opacity(0.32)
+                dividerColor: .white.opacity(0.32),
+                allowsPromptFallback: allowsPromptFallback
             )
             // The line itself fills the gap up to the tags: a Spacer here took
             // a share of the row and truncated a short name beside blank space.
@@ -5661,28 +5995,36 @@ private struct SessionCard: View {
                 SessionCardHubBadgesView(
                     isUnread: isUnread,
                     isPinned: appState.isSessionPinned(sessionId),
+                    isArchived: isArchived,
                     bypassMode: appState.bypassMode(forSession: sessionId),
                     compactionText: session.status != .idle ? appState.compactionElapsedText(forSession: sessionId) : nil,
                     shortcutIndex: nil
                 )
-                if let remote = session.remoteDisplayName {
-                    SessionTag("@\(remote)", color: .white.opacity(0.65), maxWidth: 100)
-                        .help("@\(remote)")
+                if hovering && !isCompletion {
+                    hoverActionsView
+                        .transition(.opacity)
+                } else {
+                    if let remote = session.remoteDisplayName {
+                        SessionTag("@\(remote)", color: .white.opacity(0.65), maxWidth: 100)
+                            .help("@\(remote)")
+                    }
+                    if !showAgentDetails && !session.subagents.isEmpty {
+                        let activeSubs = session.subagents.values.filter { $0.status != .idle }.count
+                        let label = activeSubs > 0 ? "+\(activeSubs)/\(session.subagents.count)" : "+\(session.subagents.count)"
+                        SessionTag(label, color: .white.opacity(0.62))
+                    }
+                    if session.isYoloMode == true {
+                        SessionTag("YOLO", color: Color(red: 1.0, green: 0.45, blue: 0.45))
+                    }
+                    if showModelLabel, let modelLabel = session.compactModelLabel {
+                        SessionTag(modelLabel, color: .white.opacity(0.68), maxWidth: 165)
+                            .help(session.modelLabel ?? session.model ?? modelLabel)
+                    }
+                    if shouldShowTerminalBadge {
+                        TerminalBadge(session: session)
+                    }
+                    SessionTag(timeAgo(session.lastActivity), color: .white.opacity(0.45))
                 }
-                if !showAgentDetails && !session.subagents.isEmpty {
-                    let activeSubs = session.subagents.values.filter { $0.status != .idle }.count
-                    let label = activeSubs > 0 ? "+\(activeSubs)/\(session.subagents.count)" : "+\(session.subagents.count)"
-                    SessionTag(label, color: .white.opacity(0.62))
-                }
-                if session.isYoloMode == true {
-                    SessionTag("YOLO", color: Color(red: 1.0, green: 0.45, blue: 0.45))
-                }
-                if showModelLabel, let modelLabel = session.modelLabel {
-                    SessionTag(modelLabel, color: .white.opacity(0.68), maxWidth: 220)
-                        .help(session.model ?? modelLabel)
-                }
-                TerminalBadge(session: session)
-                SessionTag(timeAgo(session.startTime), color: .white.opacity(0.45))
             }
         }
     }
@@ -5693,27 +6035,13 @@ private struct SessionCard: View {
 
     /// Chat history + live status.
     @ViewBuilder
-    private var chatAndLiveRows: some View {
-        let live = liveRow
-        // When a quiet idle card already has an explicit recap row below, skip
-        // stacking older recentMessages above it so it stays ultra-concise.
-        let suppressHistoryForRecap = isQuietIdleCard && showSessionRecap && session.visibleRecap != nil
-        if (!session.recentMessages.isEmpty && !suppressHistoryForRecap) || live != nil {
+    private func chatAndLiveRows(
+        visibleMessages: [ChatMessage],
+        live: LiveRow?,
+        showsInterruptedSummary: Bool
+    ) -> some View {
+        if !visibleMessages.isEmpty || (live != nil && showToolStatus) || showsInterruptedSummary {
             VStack(alignment: .leading, spacing: 3) {
-                let visibleMessages: [ChatMessage] = {
-                    if suppressHistoryForRecap { return [] }
-                    if isQuietIdleCard {
-                        // Show only the single latest message (preferring the latest reply)
-                        // on one clean line so idle cards stay slim and scannable.
-                        if let latestReply = session.recentMessages.last(where: { !$0.isUser }) {
-                            return [latestReply]
-                        }
-                        return Array(session.recentMessages.suffix(1))
-                    }
-                    return session.status != .idle
-                        ? Array(session.recentMessages.suffix(2))
-                        : session.recentMessages
-                }()
                 let fullReplyId = CompletionReplyMetrics.fullReplyId(in: visibleMessages, isCompletionCard: isCompletion)
                 let olderReplyLimit: Int? = isCompletion
                     ? CompletionReplyMetrics.olderReplyLineLimit(aiLineLimit)
@@ -5731,6 +6059,14 @@ private struct SessionCard: View {
                     )
                 }
 
+                if showsInterruptedSummary {
+                    Text(L10n.shared["session_interrupted_summary"])
+                        .font(.system(size: fontSize, weight: .regular))
+                        .italic()
+                        .foregroundStyle(.white.opacity(0.46))
+                        .lineLimit(1)
+                }
+
                 // What the agent is doing right now.
                 if let live {
                     liveRowView(live)
@@ -5741,33 +6077,40 @@ private struct SessionCard: View {
 
     @ViewBuilder
     private func liveRowView(_ row: LiveRow) -> some View {
+        let rowMinHeight = ceil(fontSize + 5)
         switch row {
         case .tool(let tool):
             if showToolStatus {
                 HStack(alignment: .center, spacing: 5) {
                     Text(ToolNameDisplay.localizedActivityVerb(tool: tool, status: session.status))
                         .font(.system(size: fontSize + 0.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.62))
+                        .foregroundStyle(.white.opacity(isGlassSurface ? 0.78 : 0.62))
                         .lineLimit(1)
                         .fixedSize()
                     if let detail = session.toolDescription, !detail.isEmpty {
                         Text("·")
                             .font(.system(size: fontSize + 0.5))
-                            .foregroundStyle(.white.opacity(0.32))
+                            .foregroundStyle(.white.opacity(isGlassSurface ? 0.45 : 0.32))
                         MorphText(
                             text: detail,
                             font: .system(size: fontSize + 0.5),
-                            color: .white.opacity(0.50),
+                            color: .white.opacity(isGlassSurface ? 0.66 : 0.50),
                             streamsRapidly: SessionSnapshot.rapidStreamingSources
                                 .contains(session.source)
                         )
                         .truncationMode(.tail)
                     }
                 }
+                .frame(minHeight: rowMinHeight, alignment: .leading)
             }
         case .thinking:
             if showToolStatus {
-                TypingIndicator(fontSize: fontSize, label: L10n.shared["typing_thinking"])
+                TypingIndicator(
+                    fontSize: fontSize + 0.5,
+                    label: L10n.shared["typing_thinking"],
+                    bright: isGlassSurface
+                )
+                .frame(minHeight: rowMinHeight, alignment: .leading)
             }
         }
     }
@@ -5956,6 +6299,10 @@ private struct SessionCard: View {
                     .frame(width: compactStatusWidth, alignment: .leading)
                 compactActivity
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if hovering && !isCompletion {
+                    hoverActionsView
+                        .transition(.opacity)
+                }
             }
             .frame(minHeight: CompactSessionRowMetrics.rowHeight)
 
@@ -5982,8 +6329,9 @@ private struct SessionCard: View {
     /// recap / reply / prompt.
     @ViewBuilder
     private var compactActivity: some View {
+        let cleanPrompt = SessionTextSanitizer.cleanedPreviewText(session.lastUserPrompt)
         if cardStatus == .needsYou {
-            if let prompt = session.lastUserPrompt {
+            if let prompt = cleanPrompt {
                 SessionGlyphLine(kind: .prompt, text: prompt, fontSize: max(10, fontSize - 1))
             }
         } else if case .tool(let tool)? = liveRow {
@@ -5998,7 +6346,7 @@ private struct SessionCard: View {
                 }
             }
         } else if cardStatus == .working || cardStatus == .thinking {
-            if let prompt = session.lastUserPrompt {
+            if let prompt = cleanPrompt {
                 SessionGlyphLine(kind: .prompt, text: prompt, fontSize: max(10, fontSize - 1))
             } else if liveRow == .thinking {
                 TypingIndicator(fontSize: max(10, fontSize - 1), label: L10n.shared["typing_thinking"])
@@ -6008,8 +6356,14 @@ private struct SessionCard: View {
             SessionGlyphLine(kind: .recap, text: recap.text, fontSize: max(10, fontSize - 1))
         } else if let reply = session.lastAssistantMessage {
             SessionGlyphLine(kind: .reply, text: reply, fontSize: max(10, fontSize - 1))
-        } else if let prompt = session.lastUserPrompt {
+        } else if let prompt = cleanPrompt {
             SessionGlyphLine(kind: .prompt, text: prompt, fontSize: max(10, fontSize - 1))
+        } else if session.interrupted {
+            Text(L10n.shared["session_interrupted_summary"])
+                .font(.system(size: max(10, fontSize - 1)))
+                .italic()
+                .foregroundStyle(.white.opacity(0.46))
+                .lineLimit(1)
         }
     }
 
@@ -6052,7 +6406,12 @@ private struct SessionCard: View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius + 2, style: .continuous)
         let isUnread = appState.isSessionUnread(sessionId)
         return ZStack(alignment: .leading) {
-            shape.fill(hovering ? Color.white.opacity(0.07) : Color.white.opacity(0.018))
+            if isGlassSurface {
+                shape.fill(Color.black.opacity(hovering ? 0.28 : 0.18))
+                shape.fill(hovering ? Color.white.opacity(0.10) : Color.white.opacity(0.045))
+            } else {
+                shape.fill(hovering ? Color.white.opacity(0.075) : Color.white.opacity(0.028))
+            }
             if let tint {
                 shape.fill(tint)
             }
@@ -6067,8 +6426,13 @@ private struct SessionCard: View {
                     Self.unreadFrameColor.opacity(hovering ? 1.0 : 0.85),
                     lineWidth: 1.5
                 )
+            } else if isGlassSurface {
+                shape.strokeBorder(
+                    hovering ? NotchGlassStyleTokens.cardHoverBorder : NotchGlassStyleTokens.cardIdleBorder,
+                    lineWidth: 0.65
+                )
             } else {
-                shape.strokeBorder(Color.white.opacity(hovering ? 0.10 : 0.035), lineWidth: 0.5)
+                shape.strokeBorder(Color.white.opacity(hovering ? 0.15 : 0.065), lineWidth: 0.5)
             }
         }
         .accessibilityHidden(true)
@@ -6950,69 +7314,50 @@ private extension View {
     }
 }
 
-// MARK: - Typing Indicator (three bouncing dots)
+// MARK: - Typing Indicator (GPU-driven adaptive ProMotion shimmer)
 
 private struct TypingIndicator: View {
     let fontSize: CGFloat
     var label: String? = nil
     var bright: Bool = false
     var color: Color? = nil
-    /// Each indicator starts its sweep at the left edge.
-    @State private var origin = Date.timeIntervalSinceReferenceDate
     @ObservedObject private var animationGate = MascotAnimationGate.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let sweepDuration: Double = 2.5
+    private static let sweepDuration: CFTimeInterval = 2.4
 
     var body: some View {
         if let label {
-            // Reduce Motion, or the island's animations held (hidden, asleep):
-            // the label stays, the endless shimmer goes.
+            let baseColor: Color = color ?? .white
+            let baseOpacity: CGFloat = bright ? 0.68 : 0.48
+            let midOpacity: CGFloat = bright ? 0.68 : 0.50
+            let peakOpacity: CGFloat = bright ? 0.96 : 0.84
+
             if animationGate.animationsActive && !reduceMotion {
-                // On the island's clock: as a repeatForever animation the sweep
-                // laid the panel out on every display frame (FrameClock).
-                FrameClock(interval: 0.10) { now in
-                    let progress = ((now - origin) / Self.sweepDuration).truncatingRemainder(dividingBy: 1)
-                    shimmer(label, sweep: MascotMotion.easeInOut(CGFloat(max(0, progress))))
-                }
+                let nsFont = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+                let measured = (label as NSString).size(withAttributes: [.font: nsFont])
+                let width = ceil(measured.width) + 2
+                let height = max(ceil(measured.height) + 2, ceil(fontSize + 4))
+
+                GPUShimmerTextView(
+                    text: label,
+                    nsColor: NSColor(baseColor),
+                    font: nsFont,
+                    animate: true,
+                    alignment: .left,
+                    baseAlpha: baseOpacity,
+                    midAlpha: midOpacity,
+                    peakAlpha: peakOpacity,
+                    duration: Self.sweepDuration
+                )
+                .frame(width: max(20, width), height: height, alignment: .leading)
             } else {
-                shimmer(label, sweep: 0)
+                Text(label)
+                    .font(.system(size: fontSize, design: .monospaced))
+                    .foregroundStyle(baseColor.opacity(Double(baseOpacity)))
+                    .lineLimit(1)
             }
         }
-    }
-
-    /// The label with its bright band `sweep` (0…1) of the way across.
-    private func shimmer(_ label: String, sweep: CGFloat) -> some View {
-        let baseColor: Color = color ?? .white
-        let baseOpacity: Double = bright ? 0.6 : 0.35
-        let peakOpacity: Double = bright ? 0.8 : 0.5
-        let midOpacity: Double = bright ? 0.5 : 0.3
-        let bandWidth: CGFloat = bright ? 80 : 60
-        let startPhase: CGFloat = bright ? -80 : -60
-        let endPhase: CGFloat = bright ? 100 : 80
-
-        return Text(label)
-            .font(.system(size: fontSize, design: .monospaced))
-            .foregroundStyle(baseColor.opacity(baseOpacity))
-            .overlay(
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0),
-                        .init(color: .white.opacity(midOpacity), location: bright ? 0.35 : 0.4),
-                        .init(color: .white.opacity(peakOpacity), location: 0.5),
-                        .init(color: .white.opacity(midOpacity), location: bright ? 0.65 : 0.6),
-                        .init(color: .clear, location: 1),
-                    ],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                )
-                .frame(width: bandWidth)
-                .offset(x: startPhase + (endPhase - startPhase) * sweep)
-                .mask(
-                    Text(label)
-                        .font(.system(size: fontSize, design: .monospaced))
-                )
-            )
     }
 }
 

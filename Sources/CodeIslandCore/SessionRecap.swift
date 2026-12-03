@@ -177,6 +177,11 @@ extension SessionSnapshot {
     public var modelLabel: String? {
         ModelLabel.label(model: model, effort: reasoningEffort)
     }
+
+    /// Compact model label for session cards (drops redundant gateway tokens and default medium effort).
+    public var compactModelLabel: String? {
+        ModelLabel.compactCardLabel(model: model, effort: reasoningEffort)
+    }
 }
 
 extension SubagentState {

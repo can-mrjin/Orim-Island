@@ -1,9 +1,20 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Ensure Xcode.app toolchain is used even if xcode-select points at CLT.
-if [ -d /Applications/Xcode.app/Contents/Developer ]; then
-    export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+# Ensure an Xcode.app toolchain is used when DEVELOPER_DIR isn't already set
+# and xcode-select points at CLT rather than an *.app/Contents/Developer
+# (important on CI where workflow steps select Xcode_26.x while /Applications/Xcode.app
+# may point to an older Xcode).
+if [ -z "${DEVELOPER_DIR:-}" ]; then
+    ACTIVE_DEV_DIR="$(xcode-select -p 2>/dev/null || true)"
+    if [[ "$ACTIVE_DEV_DIR" != *.app/Contents/Developer ]] || [ ! -d "$ACTIVE_DEV_DIR" ]; then
+        LATEST_XCODE="$(find /Applications -maxdepth 1 -name 'Xcode*.app' -type d 2>/dev/null | sort -V | tail -n 1)"
+        if [ -n "$LATEST_XCODE" ] && [ -d "$LATEST_XCODE/Contents/Developer" ]; then
+            export DEVELOPER_DIR="$LATEST_XCODE/Contents/Developer"
+        elif [ -d /Applications/Xcode.app/Contents/Developer ]; then
+            export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+        fi
+    fi
 fi
 
 # Usage: [BUILD_ARCH=universal|arm64] ./scripts/build-dmg.sh <version>
@@ -71,8 +82,11 @@ CURRENT_VER=$(defaults read "$REPO_ROOT/Resources/Info.plist" CFBundleShortVersi
 sed -e "s/<string>${CURRENT_VER}<\/string>/<string>${VERSION}<\/string>/g" \
     "$REPO_ROOT/Resources/Info.plist" > "$CONTENTS_DIR/Info.plist"
 
-# Compile app icon and asset catalog
-xcrun actool \
+# Compile app icon and asset catalog. On macOS < 26 runners (e.g. GitHub
+# Actions macos-15 with Xcode 26+), `actool` crashes in `AssetCatalogAgent-
+# AssetRuntime` when compiling `.icon` bundles because that runtime links macOS
+# 26 host frameworks; fall back to compiling Assets.xcassets alone + AppIcon.icns.
+if ! xcrun actool \
     --output-format human-readable-text \
     --notices --warnings --errors \
     --platform macosx \
@@ -82,7 +96,18 @@ xcrun actool \
     --output-partial-info-plist /dev/null \
     --compile "$CONTENTS_DIR/Resources" \
     "$REPO_ROOT/Resources/Assets.xcassets" \
-    "$REPO_ROOT/Resources/AppIcon.icon"
+    "$REPO_ROOT/Resources/AppIcon.icon"; then
+    echo "==> actool failed on AppIcon.icon (macOS < 26 host); compiling Assets.xcassets and using AppIcon.icns fallback"
+    xcrun actool \
+        --output-format human-readable-text \
+        --notices --warnings --errors \
+        --platform macosx \
+        --target-device mac \
+        --minimum-deployment-target 14.0 \
+        --output-partial-info-plist /dev/null \
+        --compile "$CONTENTS_DIR/Resources" \
+        "$REPO_ROOT/Resources/Assets.xcassets"
+fi
 
 # Finder still relies on CFBundleIconFile/AppIcon.icns for some copied or
 # unsigned bundles. Keep a checked-in fallback so CI artifacts do not regress to

@@ -96,6 +96,7 @@ final class FrameTicker {
     private var displayLink: CADisplayLink?
     private var displayLinkProxy: DisplayLinkProxy?
     private var fallbackTask: Task<Void, Never>?
+    private var fallbackTaskGeneration: UInt64 = 0
 
     nonisolated static func clampedRefreshRate(_ rawFPS: Int) -> Int {
         guard rawFPS > 0 else { return 60 }
@@ -165,14 +166,18 @@ final class FrameTicker {
 
         // Headless fallback (e.g. unit tests without an attached NSScreen).
         let frameInterval = Self.step
+        fallbackTaskGeneration &+= 1
+        let generation = fallbackTaskGeneration
         fallbackTask = Task { [weak self] in
-            while let self, self.hasActiveClocks, !Task.isCancelled {
+            while let self, self.hasActiveClocks, !Task.isCancelled, self.fallbackTaskGeneration == generation {
                 let wait = frameInterval - Date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: frameInterval)
                 try? await Task.sleep(for: .seconds(max(0.005, wait)))
-                guard !Task.isCancelled else { break }
+                guard !Task.isCancelled, self.fallbackTaskGeneration == generation else { break }
                 self.tick()
             }
-            self?.fallbackTask = nil
+            if self?.fallbackTaskGeneration == generation {
+                self?.fallbackTask = nil
+            }
         }
     }
 
@@ -213,6 +218,7 @@ final class FrameTicker {
         displayLink?.invalidate()
         displayLink = nil
         displayLinkProxy = nil
+        fallbackTaskGeneration &+= 1
         fallbackTask?.cancel()
         fallbackTask = nil
     }

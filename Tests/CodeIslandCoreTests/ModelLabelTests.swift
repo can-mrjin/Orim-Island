@@ -184,4 +184,29 @@ final class ModelLabelTests: XCTestCase {
         )
         XCTAssertNil(ModelObservation.latestCodexTurnContext(path: path + ".missing"))
     }
+
+    // MARK: - compactCardLabel
+
+    func testCompactCardLabelSimplifiesGeminiGatewayIdsAndDropsMediumEffort() {
+        XCTAssertEqual(
+            ModelLabel.compactCardLabel(model: "gemini-4-hydrogen-tiered-xhigh", effort: "medium"),
+            "Gemini 4 Hydrogen · xhigh"
+        )
+        XCTAssertEqual(
+            ModelLabel.compactCardLabel(model: "gemini-4-carbon-medium", effort: nil),
+            "Gemini 4 Carbon"
+        )
+        XCTAssertEqual(
+            ModelLabel.compactCardLabel(model: "gemini-2.5-pro-preview-05-06", effort: nil),
+            "Gemini 2.5 Pro"
+        )
+        XCTAssertEqual(
+            ModelLabel.compactCardLabel(model: "claude-opus-5-5", effort: "xhigh"),
+            "Opus 5.5 · xhigh"
+        )
+        XCTAssertEqual(
+            ModelLabel.compactCardLabel(model: "claude-opus-5-5", effort: "medium"),
+            "Opus 5.5"
+        )
+    }
 }

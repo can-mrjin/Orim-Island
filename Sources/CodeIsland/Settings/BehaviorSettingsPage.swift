@@ -20,6 +20,7 @@ struct BehaviorPage: View {
     // shows up as "off" here; writes go to the new key via onChange.
     @State private var completionStyle: String = AppState.completionStyle().rawValue
     @AppStorage(SettingsKey.pluginSessionMode) private var pluginSessionMode = SettingsDefaults.pluginSessionMode
+    @AppStorage(SettingsKey.hideUtilitySessions) private var hideUtilitySessions = SettingsDefaults.hideUtilitySessions
     @AppStorage(SettingsKey.hapticOnHover) private var hapticOnHover = SettingsDefaults.hapticOnHover
     @AppStorage(SettingsKey.hapticIntensity) private var hapticIntensity = SettingsDefaults.hapticIntensity
     @AppStorage(SettingsKey.hoverExpandDelay) private var hoverExpandDelay = SettingsDefaults.hoverExpandDelay
@@ -356,6 +357,21 @@ struct BehaviorPage: View {
                     Text(l10n["plugin_session_mode_merge"]).tag("merge")
                     Text(l10n["plugin_session_mode_hide"]).tag("hide")
                 }
+
+                FlowSettingsDivider()
+                FlowSettingsToggleRow(
+                    title: l10n["hide_utility_sessions"],
+                    subtitle: l10n["hide_utility_sessions_desc"],
+                    isOn: Binding(
+                        get: { hideUtilitySessions },
+                        set: { newValue in
+                            guard hideUtilitySessions != newValue else { return }
+                            hideUtilitySessions = newValue
+                            appState?.utilityFilterRevision &+= 1
+                            appState?.refreshDerivedState()
+                        }
+                    )
+                )
             }
         }
     }

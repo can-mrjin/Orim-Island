@@ -2,6 +2,42 @@ import AppKit
 import Foundation
 import CodeIslandCore
 
+/// Cached process-wide mirror of `SettingsKey.hideUtilitySessions` so tight sort loops
+/// never hit `UserDefaults.standard` on every call while staying synchronously up-to-date
+/// when `UserDefaults.standard` changes in tests or Settings.
+@MainActor
+private final class HideUtilitySessionSettingCache {
+    static let shared = HideUtilitySessionSettingCache()
+    private(set) var isEnabled: Bool
+    private var observer: NSObjectProtocol?
+
+    private init() {
+        isEnabled = Self.readCurrent()
+        observer = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification,
+            object: nil,
+            queue: nil
+        ) { [weak self] _ in
+            if Thread.isMainThread {
+                MainActor.assumeIsolated {
+                    self?.isEnabled = Self.readCurrent()
+                }
+            } else {
+                Task { @MainActor [weak self] in
+                    self?.isEnabled = Self.readCurrent()
+                }
+            }
+        }
+    }
+
+    private static func readCurrent() -> Bool {
+        guard UserDefaults.standard.object(forKey: SettingsKey.hideUtilitySessions) != nil else {
+            return SettingsDefaults.hideUtilitySessions
+        }
+        return UserDefaults.standard.bool(forKey: SettingsKey.hideUtilitySessions)
+    }
+}
+
 // MARK: - Session Hub, Unread Indicator, Silence Filter, Bypass & Antigravity Subagent Tree
 
 extension AppState {
@@ -137,19 +173,48 @@ extension AppState {
 
     // MARK: - Today's Hub Filtering & Ordering
 
+    /// Detects one-shot internal utility calls (e.g. Antigravity's headless
+    /// "Generate a commit message for the following file changes..." helper)
+    /// that have no chat UI in the host app.
+    static func isUtilityHelperSession(_ snapshot: SessionSnapshot) -> Bool {
+        guard let raw = snapshot.lastUserPrompt, !raw.isEmpty else { return false }
+        let trimmed = raw.drop(while: \.isWhitespace)
+        guard !trimmed.isEmpty else { return false }
+        if trimmed.hasPrefix("Generate a commit message for the following file changes") {
+            return true
+        }
+        if trimmed.contains("Generate a commit message"),
+           trimmed.contains("Your tools are disabled") {
+            return true
+        }
+        return false
+    }
+
+    private var shouldHideUtilitySessions: Bool {
+        HideUtilitySessionSettingCache.shared.isEnabled
+    }
+
     /// Stable creation-time ordering shared by the expanded Hub list and the
     /// collapsed bar: pinned sessions first (preserving pin order), then newest
     /// main conversation creation time (`startTime` descending), then
     /// `sessionId` ascending.
     func stableSortedSessionIds(excludingArchived: Bool) -> [String] {
+        _ = utilityFilterRevision
         var pinRank: [String: Int] = [:]
         pinRank.reserveCapacity(hubState.pinnedIds.count)
         for (index, id) in hubState.pinnedIds.enumerated() where pinRank[id] == nil {
             pinRank[id] = index
         }
-        let candidates = excludingArchived
-            ? sessions.keys.filter { !SessionHubEngine.isArchived($0, state: hubState) }
-            : Array(sessions.keys)
+        let hideUtility = shouldHideUtilitySessions
+        let candidates = sessions.keys.filter { id in
+            if excludingArchived && SessionHubEngine.isArchived(id, state: hubState) {
+                return false
+            }
+            if hideUtility, let snapshot = sessions[id], Self.isUtilityHelperSession(snapshot) {
+                return false
+            }
+            return true
+        }
         return candidates.sorted { lhs, rhs in
             let lhsPin = pinRank[lhs] ?? Int.max
             let rhsPin = pinRank[rhs] ?? Int.max
@@ -372,6 +437,68 @@ extension AppState {
         }
     }
 
+    // MARK: - Antigravity Sidebar Title Backfill
+
+    func backfillAntigravitySidebarTitlesIfNeeded(now: Date = Date()) {
+        guard !RuntimeEnvironment.isRunningTests && !RuntimeEnvironment.isIsolated else { return }
+        if antigravityTitleObserver == nil {
+            antigravityTitleObserver = NotificationCenter.default.addObserver(
+                forName: .codeIslandAntigravityTitlesObserved,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                guard let titles = note.userInfo?["titles"] as? [String: String] else { return }
+                Task { @MainActor [weak self] in
+                    self?.applyAntigravitySidebarTitles(titles)
+                }
+            }
+        }
+        let needsTitle = sessions.values.contains { snap in
+            Self.isAntigravitySource(snap.source)
+                && (snap.sessionTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
+        guard needsTitle,
+              !antigravityTitleScanInFlight,
+              now.timeIntervalSince(lastAntigravityTitleScan) >= Self.antigravityLinkScanCooldown else {
+            return
+        }
+        antigravityTitleScanInFlight = true
+        lastAntigravityTitleScan = now
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let titles = TerminalActivator.readOpenAntigravitySidebarTitles()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.antigravityTitleScanInFlight = false
+                if !titles.isEmpty {
+                    self.applyAntigravitySidebarTitles(titles)
+                }
+            }
+        }
+    }
+
+    func applyAntigravitySidebarTitles(_ titles: [String: String]) {
+        guard !titles.isEmpty else { return }
+        var changed = false
+        for (sessionId, snap) in sessions {
+            guard Self.isAntigravitySource(snap.source) else { continue }
+            guard snap.sessionTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true else { continue }
+            let candidates = TerminalActivator.antigravityCandidateConversationIDs(
+                session: snap,
+                sessionId: sessionId
+            )
+            if let matchedTitle = candidates.compactMap({ titles[$0.lowercased()] }).first {
+                let trimmed = matchedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    sessions[sessionId]?.sessionTitle = trimmed
+                    changed = true
+                }
+            }
+        }
+        if changed {
+            scheduleSave()
+        }
+    }
+
     // MARK: - Antigravity Subagent / Swarm Tree Folding & Child Notification Gating
 
     nonisolated static func isAntigravitySource(_ source: String?) -> Bool {
@@ -529,7 +656,7 @@ extension AppState {
                 return sessions.first(where: { $0.value.providerSessionId == link.parentSessionId })?.key
             }()
             if parentKey == nil {
-                // Coordinator hasn't fired a hook yet (e.g. FlowIsland restarted mid-swarm):
+                // Coordinator hasn't fired a hook yet (e.g. Orim Island restarted mid-swarm):
                 // synthesize a parent card at `link.parentSessionId` so workers still fold into a tree.
                 guard !link.parentSessionId.isEmpty, link.parentSessionId != childId else {
                     sessions[childId]?.parentSessionId = link.parentSessionId

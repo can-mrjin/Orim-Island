@@ -1,37 +1,34 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Sidebar Backdrop (Native macOS Frosted Sidebar Material)
+// MARK: - macOS 26 Liquid Glass Scroll Edge Helper
 
-struct FlowSidebarBackdrop: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = NSVisualEffectView()
-        view.material = .sidebar
-        view.blendingMode = .behindWindow
-        view.state = .followsWindowActiveState
-        return view
+extension View {
+    @ViewBuilder
+    func scrollEdgeEffectStyleSoftIfAvailable() -> some View {
+        if #available(macOS 26.0, *) {
+            scrollEdgeEffectStyle(.soft, for: .all)
+        } else {
+            self
+        }
     }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
 }
 
-// MARK: - Settings Palette (Light & Dark Adaptive)
+// MARK: - Settings Palette (Light & Dark Adaptive over Liquid Glass Window Chrome)
 
 enum FlowSettingsPalette {
-    static func detailBackground(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color(white: 0.115) : Color.white
-    }
-
     static func cardFill(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.055) : Color(red: 0.962, green: 0.964, blue: 0.972)
+        scheme == .dark
+            ? Color.white.opacity(0.065)
+            : Color(nsColor: .controlBackgroundColor).opacity(0.72)
     }
 
     static func cardBorder(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.085) : Color.black.opacity(0.05)
+        scheme == .dark ? Color.white.opacity(0.095) : Color.black.opacity(0.065)
     }
 
     static func rowDivider(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.075) : Color.black.opacity(0.06)
+        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
     }
 
     static func sidebarSelected(_ scheme: ColorScheme) -> Color {
@@ -43,11 +40,11 @@ enum FlowSettingsPalette {
     }
 
     static func valuePillFill(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.08) : Color.white
+        scheme == .dark ? Color.white.opacity(0.09) : Color.white.opacity(0.85)
     }
 
     static func valuePillBorder(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.12)
+        scheme == .dark ? Color.white.opacity(0.15) : Color.black.opacity(0.10)
     }
 }
 
@@ -87,45 +84,26 @@ struct SettingsIconBadge: View {
     }
 }
 
-// MARK: - Page Shell (Fixed Modern Header + Inset-Grouped Scroll Body)
+// MARK: - Page Shell (Transparent Detail Scroll View for macOS 26 Liquid Glass Chrome)
 
 struct FlowSettingsPageShell<Content: View>: View {
     let page: SettingsPage
     let title: String
     @ViewBuilder let content: () -> Content
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Header bar aligned with traffic lights
-            HStack(spacing: 9) {
-                SettingsIconBadge(
-                    systemName: page.icon,
-                    topColor: page.gradientTop,
-                    bottomColor: page.gradientBottom,
-                    size: 22
-                )
-                Text(title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.primary)
-                Spacer()
+        ScrollView(.vertical, showsIndicators: true) {
+            VStack(alignment: .leading, spacing: 20) {
+                content()
             }
             .padding(.horizontal, 24)
-            .frame(height: 52)
-            .background(FlowSettingsPalette.detailBackground(scheme))
-
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 20) {
-                    content()
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 6)
-                .padding(.bottom, 28)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            .padding(.top, 10)
+            .padding(.bottom, 28)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .scrollContentBackground(.hidden)
+        .scrollEdgeEffectStyleSoftIfAvailable()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(FlowSettingsPalette.detailBackground(scheme))
     }
 }
 
@@ -263,6 +241,40 @@ struct FlowSettingsPickerRow<SelectionValue: Hashable, Options: View>: View {
     }
 }
 
+struct FlowSettingsSegmentedRow<SelectionValue: Hashable, Options: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    @Binding var selection: SelectionValue
+    var disabled: Bool = false
+    @ViewBuilder let options: () -> Options
+
+    var body: some View {
+        FlowSettingsRow {
+            HStack(alignment: subtitle == nil ? .center : .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title)
+                        .font(.system(size: 13.5, weight: .regular))
+                        .foregroundStyle(disabled ? .secondary : .primary)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 12)
+                Picker("", selection: $selection) {
+                    options()
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(minWidth: 210, maxWidth: 260)
+                .disabled(disabled)
+            }
+        }
+    }
+}
+
 struct FlowValuePill: View {
     let text: String
     @Environment(\.colorScheme) private var scheme
@@ -346,7 +358,7 @@ struct AppLogoView: View {
 
     private static let cachedLogoImage: NSImage? = {
         guard let url = Bundle.appModule.url(
-            forResource: "Orim IslandLogo",
+            forResource: "OrimIslandLogo",
             withExtension: "png",
             subdirectory: "Resources"
         ) else { return nil }

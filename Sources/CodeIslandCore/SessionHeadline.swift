@@ -56,3 +56,54 @@ extension SessionSnapshot {
         return SessionHeadline(text: sourceLabel, kind: .agent, trailingSessionLabel: nil)
     }
 }
+
+/// Filters CLI-internal status/interrupt markers and compacts long user prompts
+/// into clean card headlines and preview lines.
+public enum SessionTextSanitizer {
+    /// Returns true when `text` is a synthetic CLI interrupt/control placeholder
+    /// rather than a real user prompt (e.g. `[Request interrupted by user for tool use]`).
+    public static func isInternalPlaceholder(_ text: String?) -> Bool {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return false
+        }
+        let lower = trimmed.lowercased()
+        if lower.hasPrefix("[request interrupted by user") && lower.hasSuffix("]") {
+            return true
+        }
+        if lower == "[tool use interrupted]" || lower == "<user-prompt-submit-hook>" {
+            return true
+        }
+        return false
+    }
+
+    /// Returns a flattened single-line preview when `text` contains real content,
+    /// or nil when blank or an internal CLI placeholder.
+    public static func cleanedPreviewText(_ text: String?) -> String? {
+        guard let raw = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !raw.isEmpty,
+              !isInternalPlaceholder(raw) else {
+            return nil
+        }
+        let collapsed = raw
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+        return collapsed.isEmpty ? nil : collapsed
+    }
+
+    /// Derives a concise headline fallback from the user's prompt when the
+    /// session has no explicit title, stripping leading markdown `#` prefixes.
+    public static func fallbackPromptHeadline(_ prompt: String?, maxLength: Int = 34) -> String? {
+        guard var cleaned = cleanedPreviewText(prompt), maxLength > 1 else { return nil }
+        while cleaned.hasPrefix("#") {
+            cleaned.removeFirst()
+        }
+        cleaned = cleaned.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return nil }
+        if cleaned.count <= maxLength {
+            return cleaned
+        }
+        return cleaned.prefix(maxLength - 1).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+    }
+}

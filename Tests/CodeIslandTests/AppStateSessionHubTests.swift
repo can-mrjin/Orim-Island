@@ -859,4 +859,67 @@ final class AppStateSessionHubTests: XCTestCase {
         XCTAssertEqual(appState.hubActiveSessionCount, 0)
         XCTAssertEqual(appState.primaryDisplaySessionId, "s-newer-idle")
     }
+
+    func testRemoveSingleSessionCardRemovesTargetAndChildAndRecordsTombstone() {
+        let appState = AppState()
+        let base = Date(timeIntervalSince1970: 1_800_000_000)
+
+        var target = SessionSnapshot(startTime: base)
+        target.source = "claude"
+        target.status = .idle
+
+        var child = SessionSnapshot(startTime: base.addingTimeInterval(5))
+        child.source = "claude"
+        child.parentSessionId = "s-target"
+
+        var survivor = SessionSnapshot(startTime: base.addingTimeInterval(10))
+        survivor.source = "google-antigravity"
+        survivor.status = .idle
+
+        appState.sessions = [
+            "s-target": target,
+            "s-child": child,
+            "s-survivor": survivor,
+        ]
+        appState.toggleSessionPin("s-target")
+        appState.toggleSessionRead("s-target")
+        XCTAssertTrue(appState.isSessionUnread("s-target"))
+        XCTAssertTrue(appState.isSessionPinned("s-target"))
+
+        appState.removeSingleSessionCard("s-target")
+
+        XCTAssertNil(appState.sessions["s-target"])
+        XCTAssertNil(appState.sessions["s-child"])
+        XCTAssertNotNil(appState.sessions["s-survivor"])
+        XCTAssertNotNil(appState.manuallyRemovedSessions["s-target"])
+        XCTAssertNotNil(appState.manuallyRemovedSessions["s-child"])
+        XCTAssertFalse(appState.isSessionUnread("s-target"))
+        XCTAssertFalse(appState.isSessionPinned("s-target"))
+    }
+
+    func testApplyAntigravitySidebarTitlesBackfillsMissingSessionTitles() {
+        let appState = AppState()
+        let convId = "35da3e96-b900-4676-9b27-c2ffe9d52589"
+
+        var untitled = SessionSnapshot()
+        untitled.source = "google-antigravity"
+        untitled.cwd = "/tmp/resume"
+
+        var alreadyTitled = SessionSnapshot()
+        alreadyTitled.source = "google-antigravity"
+        alreadyTitled.sessionTitle = "Existing Title"
+
+        appState.sessions = [
+            convId: untitled,
+            "other-id": alreadyTitled,
+        ]
+
+        appState.applyAntigravitySidebarTitles([
+            convId: "大厂简历优化",
+            "other-id": "Should Not Overwrite",
+        ])
+
+        XCTAssertEqual(appState.sessions[convId]?.sessionTitle, "大厂简历优化")
+        XCTAssertEqual(appState.sessions["other-id"]?.sessionTitle, "Existing Title")
+    }
 }

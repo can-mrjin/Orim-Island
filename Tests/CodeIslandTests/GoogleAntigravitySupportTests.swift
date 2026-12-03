@@ -307,6 +307,83 @@ final class GoogleAntigravitySupportTests: XCTestCase {
         XCTAssertEqual(event.toolDescription, "ls -la")
     }
 
+    // MARK: - Antigravity Sidebar Conversation Jump
+
+    func testAntigravityConversationLinkMatching() {
+        let targetId = "fd4eacbc-ff3f-4aef-9cbb-b292332c694d"
+        XCTAssertTrue(
+            TerminalActivator.antigravityConversationLinkMatches(
+                urlString: "https://127.0.0.1:50756/c/\(targetId)",
+                conversationId: targetId
+            )
+        )
+        XCTAssertTrue(
+            TerminalActivator.antigravityConversationLinkMatches(
+                urlString: "https://127.0.0.1:50756/c/\(targetId.uppercased())?tab=chat",
+                conversationId: targetId
+            )
+        )
+        XCTAssertFalse(
+            TerminalActivator.antigravityConversationLinkMatches(
+                urlString: "https://127.0.0.1:50756/?project=\(targetId)",
+                conversationId: targetId
+            )
+        )
+        XCTAssertFalse(
+            TerminalActivator.antigravityConversationLinkMatches(
+                urlString: "https://127.0.0.1:50756/c/\(targetId)-extra",
+                conversationId: targetId
+            )
+        )
+        XCTAssertFalse(
+            TerminalActivator.antigravityConversationLinkMatches(
+                urlString: "https://127.0.0.1:50756/customizations",
+                conversationId: targetId
+            )
+        )
+        XCTAssertEqual(
+            TerminalActivator.extractAntigravityConversationId(
+                from: "https://127.0.0.1:50756/c/\(targetId)?project=abc"
+            ),
+            targetId
+        )
+        XCTAssertNil(
+            TerminalActivator.extractAntigravityConversationId(
+                from: "https://127.0.0.1:50756/?project=\(targetId)"
+            )
+        )
+    }
+
+    func testAntigravityCandidateConversationIDsPreferSelfThenParent() {
+        var snapshot = SessionSnapshot()
+        snapshot.cwd = "/tmp/project"
+        snapshot.source = "google-antigravity"
+        snapshot.providerSessionId = "child-uuid-1"
+        snapshot.parentSessionId = "parent-uuid-0"
+
+        let ids = TerminalActivator.antigravityCandidateConversationIDs(
+            session: snapshot,
+            sessionId: "antigravity:child-uuid-1"
+        )
+        XCTAssertEqual(ids, ["child-uuid-1", "parent-uuid-0"])
+    }
+
+    @MainActor
+    func testUtilityHelperSessionDetection() {
+        var commitGen = SessionSnapshot()
+        commitGen.source = "google-antigravity"
+        commitGen.lastUserPrompt = """
+        Generate a commit message for the following file changes, which are likely relevant to this conversation.
+        Your tools are disabled. You cannot read files, write files, run commands.
+        """
+        XCTAssertTrue(AppState.isUtilityHelperSession(commitGen))
+
+        var normalChat = SessionSnapshot()
+        normalChat.source = "google-antigravity"
+        normalChat.lastUserPrompt = "帮我写一个 commit message 顺便跑一下测试"
+        XCTAssertFalse(AppState.isUtilityHelperSession(normalChat))
+    }
+
     // MARK: - Helpers
 
     private func makeAgyEvent(_ overrides: [String: Any]) throws -> HookEvent {
