@@ -33,7 +33,7 @@ foreach ($name in @("CodeIsland.Bridge.exe", "CodeIsland.Bridge.dll", "CodeIslan
 
 [xml]$props = Get-Content -LiteralPath (Join-Path $root "Directory.Build.props") -Raw
 $version = [string]$props.Project.PropertyGroup.Version
-if ([string]::IsNullOrWhiteSpace($version)) { $version = "1.2.2" }
+if ([string]::IsNullOrWhiteSpace($version)) { $version = "1.0.0" }
 $zip = Join-Path $artifacts "Orim-Island-Windows-$version-$Runtime.zip"
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zip -CompressionLevel Optimal

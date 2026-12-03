@@ -437,6 +437,68 @@ extension AppState {
         }
     }
 
+    // MARK: - Antigravity Sidebar Title Backfill
+
+    func backfillAntigravitySidebarTitlesIfNeeded(now: Date = Date()) {
+        guard !RuntimeEnvironment.isRunningTests && !RuntimeEnvironment.isIsolated else { return }
+        if antigravityTitleObserver == nil {
+            antigravityTitleObserver = NotificationCenter.default.addObserver(
+                forName: .codeIslandAntigravityTitlesObserved,
+                object: nil,
+                queue: .main
+            ) { [weak self] note in
+                guard let titles = note.userInfo?["titles"] as? [String: String] else { return }
+                Task { @MainActor [weak self] in
+                    self?.applyAntigravitySidebarTitles(titles)
+                }
+            }
+        }
+        let needsTitle = sessions.values.contains { snap in
+            Self.isAntigravitySource(snap.source)
+                && (snap.sessionTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        }
+        guard needsTitle,
+              !antigravityTitleScanInFlight,
+              now.timeIntervalSince(lastAntigravityTitleScan) >= Self.antigravityLinkScanCooldown else {
+            return
+        }
+        antigravityTitleScanInFlight = true
+        lastAntigravityTitleScan = now
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let titles = TerminalActivator.readOpenAntigravitySidebarTitles()
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.antigravityTitleScanInFlight = false
+                if !titles.isEmpty {
+                    self.applyAntigravitySidebarTitles(titles)
+                }
+            }
+        }
+    }
+
+    func applyAntigravitySidebarTitles(_ titles: [String: String]) {
+        guard !titles.isEmpty else { return }
+        var changed = false
+        for (sessionId, snap) in sessions {
+            guard Self.isAntigravitySource(snap.source) else { continue }
+            guard snap.sessionTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true else { continue }
+            let candidates = TerminalActivator.antigravityCandidateConversationIDs(
+                session: snap,
+                sessionId: sessionId
+            )
+            if let matchedTitle = candidates.compactMap({ titles[$0.lowercased()] }).first {
+                let trimmed = matchedTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    sessions[sessionId]?.sessionTitle = trimmed
+                    changed = true
+                }
+            }
+        }
+        if changed {
+            scheduleSave()
+        }
+    }
+
     // MARK: - Antigravity Subagent / Swarm Tree Folding & Child Notification Gating
 
     nonisolated static func isAntigravitySource(_ source: String?) -> Bool {

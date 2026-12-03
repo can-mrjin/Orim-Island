@@ -2170,11 +2170,10 @@ private struct ExpandedHeaderControls: View {
                 let tooltip = count > 0
                     ? "\(l10n["hub_show_archived"]) (\(count))"
                     : l10n["hub_show_archived"]
-                NotchIconButton(
-                    icon: appState.hubShowArchived ? "archivebox.fill" : "archivebox",
-                    tint: appState.hubShowArchived ? Color(red: 1.0, green: 0.76, blue: 0.28) : .white,
-                    tooltip: tooltip,
-                    accessibilityTitle: tooltip
+                ArchivedHeaderTogglePill(
+                    count: count,
+                    isActive: appState.hubShowArchived,
+                    tooltip: tooltip
                 ) {
                     appState.hubShowArchived.toggle()
                 }
@@ -2219,6 +2218,66 @@ private struct ExpandedHeaderControls: View {
         .animation(reduceMotion ? nil : NotchAnimation.micro, value: quit.isArmed)
         .animation(reduceMotion ? nil : NotchAnimation.micro, value: showsRemoveIdle)
         .animation(reduceMotion ? nil : NotchAnimation.micro, value: showsArchivedToggle)
+    }
+}
+
+/// Compact pill button in the expanded header for toggling archived session visibility
+/// with an inline archived count so it clearly contrasts with the trash button.
+private struct ArchivedHeaderTogglePill: View {
+    let count: Int
+    let isActive: Bool
+    let tooltip: String
+    let action: () -> Void
+
+    @State private var hovering = false
+    @Environment(\.notchGlassSurface) private var isGlass
+
+    private static let amber = Color(red: 1.0, green: 0.76, blue: 0.28)
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 3.5) {
+                Image(systemName: isActive ? "archivebox.fill" : "archivebox")
+                    .font(.system(size: 10, weight: .semibold))
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                }
+            }
+            .foregroundStyle(isActive ? Self.amber : .white.opacity(hovering ? 1.0 : (isGlass ? 0.90 : 0.80)))
+            .padding(.horizontal, count > 0 ? 7 : 6)
+            .frame(height: NotchIconButton.circleSize)
+            .background(
+                ZStack {
+                    if isGlass {
+                        Capsule(style: .continuous).fill(Color.black.opacity(hovering || isActive ? 0.34 : 0.18))
+                    }
+                    Capsule(style: .continuous)
+                        .fill(
+                            isActive
+                                ? Self.amber.opacity(hovering ? 0.24 : 0.16)
+                                : Color.white.opacity(hovering ? (isGlass ? 0.22 : 0.16) : (isGlass ? 0.10 : 0.07))
+                        )
+                }
+            )
+            .overlay(
+                Capsule(style: .continuous)
+                    .strokeBorder(
+                        isActive
+                            ? Self.amber.opacity(hovering ? 0.55 : 0.38)
+                            : Color.white.opacity(hovering ? 0.22 : 0.10),
+                        lineWidth: 0.6
+                    )
+            )
+            .frame(minHeight: NotchIconButton.hitSize)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { h in withAnimation(NotchAnimation.micro) { hovering = h } }
+        .help(tooltip)
+        .accessibilityLabel(tooltip)
     }
 }
 
@@ -5112,24 +5171,19 @@ private struct SessionIdentityLine: View {
     let sessionFontSize: CGFloat
     let sessionColor: Color
     let dividerColor: Color
+    var allowsPromptFallback: Bool = true
     @AppStorage(SettingsKey.showGitBranch) private var showGitBranch = SettingsDefaults.showGitBranch
     @AppStorage(SettingsKey.showProjectName) private var showProjectName = SettingsDefaults.showProjectName
 
-    private var displaySessionId: String { session.displaySessionId(sessionId: sessionId) }
-
     var body: some View {
-        // With the status chip beside it the row can run out of room at large
-        // text sizes. The short id goes first then: a name read whole beats an
-        // id. A name too long either way keeps the id and truncates, as before.
-        ViewThatFits(in: .horizontal) {
-            line(showsShortId: true)
-            line(showsShortId: false)
-            line(showsShortId: true)
-        }
+        line
     }
 
-    private func line(showsShortId: Bool) -> some View {
+    private var line: some View {
         let headline = session.headline(showProjectName: showProjectName)
+        let promptFallback = (headline.trailingSessionLabel == nil && headline.kind == .project && allowsPromptFallback)
+            ? SessionTextSanitizer.fallbackPromptHeadline(session.lastUserPrompt)
+            : nil
         return HStack(spacing: 4) {
             if headline.kind == .project {
                 ProjectNameLink(
@@ -5178,11 +5232,17 @@ private struct SessionIdentityLine: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .layoutPriority(1)
-            } else if showsShortId {
-                Text("#\(shortSessionId(displaySessionId))")
-                    .font(.system(size: sessionFontSize - 0.5, weight: .regular, design: .monospaced))
-                    .foregroundStyle(sessionColor.opacity(0.45))
-                    .fixedSize()
+            } else if let promptFallback {
+                Text("·")
+                    .font(.system(size: sessionFontSize, weight: .semibold))
+                    .foregroundStyle(dividerColor)
+
+                Text(promptFallback)
+                    .font(.system(size: projectFontSize - 0.5, weight: .medium))
+                    .foregroundStyle(sessionColor.opacity(0.82))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
             }
         }
     }
@@ -5581,7 +5641,23 @@ private struct SessionCard: View {
         }
     }
 
+    private var shouldShowTerminalBadge: Bool {
+        !(session.isNativeAppMode && !session.isRemote && session.multiplexerLabel == nil)
+    }
+
+    private var hoverActionsView: some View {
+        SessionCardHoverActionsView(
+            isPinned: appState.isSessionPinned(sessionId),
+            isArchived: appState.isSessionArchived(sessionId),
+            onToggleArchive: { appState.toggleSessionArchive(sessionId) },
+            onTogglePin: { appState.toggleSessionPin(sessionId) },
+            onRemove: { appState.removeSingleSessionCard(sessionId) },
+            l10n: L10n.shared
+        )
+    }
+
     var body: some View {
+        let isArchived = !isCompletion && appState.isSessionArchived(sessionId)
         Group {
             if isMinimalRow {
                 minimalBody
@@ -5591,6 +5667,7 @@ private struct SessionCard: View {
                 comfortableBody
             }
         }
+        .opacity(isArchived && !markedForRemoval ? 0.74 : 1.0)
         .modifier(ReplyLinks())
         .offset(x: failureShakeOffset)
         .contentShape(Rectangle())
@@ -5606,6 +5683,7 @@ private struct SessionCard: View {
                 onToggleRead: { appState.toggleSessionRead(sessionId) },
                 onTogglePin: { appState.toggleSessionPin(sessionId) },
                 onToggleArchive: { appState.toggleSessionArchive(sessionId) },
+                onRemove: { appState.removeSingleSessionCard(sessionId) },
                 onToggleBypass: { appState.toggleSessionBypass(sessionId) },
                 onSilenceDirectory: { appState.silenceDirectory(forSession: sessionId) },
                 onSilencePromptPrefix: { appState.silencePromptPrefix(forSession: sessionId) },
@@ -5650,18 +5728,25 @@ private struct SessionCard: View {
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                HStack(spacing: 5) {
-                    if showToolStatus, let tool = session.currentTool, session.status != .idle {
-                        Text(ToolNameDisplay.localizedActivityVerb(tool: tool, status: session.status))
+                if hovering && !isCompletion {
+                    hoverActionsView
+                        .transition(.opacity)
+                } else {
+                    HStack(spacing: 5) {
+                        if showToolStatus, let tool = session.currentTool, session.status != .idle {
+                            Text(ToolNameDisplay.localizedActivityVerb(tool: tool, status: session.status))
+                                .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
+                                .foregroundStyle(.white.opacity(0.56))
+                                .lineLimit(1)
+                        }
+                        if shouldShowTerminalBadge {
+                            TerminalBadge(session: session)
+                        }
+                        Text(timeAgo(session.lastActivity))
                             .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
-                            .foregroundStyle(.white.opacity(0.56))
-                            .lineLimit(1)
+                            .foregroundStyle(.white.opacity(0.42))
+                            .fixedSize()
                     }
-                    TerminalBadge(session: session)
-                    Text(timeAgo(session.startTime))
-                        .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
-                        .foregroundStyle(.white.opacity(0.42))
-                        .fixedSize()
                 }
             }
             if needsAttention {
@@ -5684,12 +5769,51 @@ private struct SessionCard: View {
 
     // MARK: Comfortable card
 
+    private var sanitizedRecentMessages: [ChatMessage] {
+        session.recentMessages.filter { msg in
+            !(msg.isUser && SessionTextSanitizer.isInternalPlaceholder(msg.text))
+        }
+    }
+
+    private var comfortableVisibleMessages: [ChatMessage] {
+        let suppressHistoryForRecap = isQuietIdleCard && showSessionRecap && session.visibleRecap != nil
+        if suppressHistoryForRecap { return [] }
+        let base = sanitizedRecentMessages
+        if isQuietIdleCard {
+            if let latestReply = base.last(where: { !$0.isUser }) {
+                return [latestReply]
+            }
+            return Array(base.suffix(1))
+        }
+        return session.status != .idle
+            ? Array(base.suffix(2))
+            : base
+    }
+
     private var comfortableBody: some View {
-        HStack(alignment: .top, spacing: 10) {
-            mascotColumn
+        let cleanPrompt = SessionTextSanitizer.cleanedPreviewText(session.lastUserPrompt)
+        let visibleMessages = comfortableVisibleMessages
+        let live = liveRow
+        let hasLiveIndicator = live != nil && showToolStatus
+        let hasRecap = showSessionRecap && session.visibleRecap != nil
+        let showsPromptLine = cleanPrompt != nil && visibleMessages.isEmpty && !hasRecap
+        let showsInterruptedSummary = visibleMessages.isEmpty && !showsPromptLine && !hasLiveIndicator && !hasRecap && session.interrupted
+        let hasSecondaryRows = (session.status == .waitingApproval && approvalQueueIndex != nil)
+            || showsExternalCursorQuestion
+            || (showTaskProgress && !session.agentTasks.isEmpty)
+            || showsQuestionWaitingRow
+            || showsPromptLine
+            || !visibleMessages.isEmpty
+            || hasLiveIndicator
+            || showsInterruptedSummary
+            || (showAgentDetails && !session.subagents.isEmpty)
+            || hasRecap
+
+        return HStack(alignment: hasSecondaryRows ? .top : .center, spacing: 10) {
+            mascotColumn(topPadding: hasSecondaryRows ? 2 : 0)
 
             VStack(alignment: .leading, spacing: 5) {
-                comfortableHeader
+                comfortableHeader(allowsPromptFallback: !showsPromptLine)
 
                 // Inline approval controls (when user keeps panel in session list)
                 if session.status == .waitingApproval, let idx = approvalQueueIndex {
@@ -5716,11 +5840,11 @@ private struct SessionCard: View {
                 }
 
                 // Session title: first user prompt (hide when detailed mode shows chat history)
-                if let prompt = session.lastUserPrompt, session.recentMessages.isEmpty {
+                if showsPromptLine, let prompt = cleanPrompt {
                     SessionGlyphLine(kind: .prompt, text: prompt, fontSize: fontSize)
                 }
 
-                chatAndLiveRows
+                chatAndLiveRows(visibleMessages: visibleMessages, live: live, showsInterruptedSummary: showsInterruptedSummary)
 
                 // Tree-branch visualization for subagents & Swarm workers (user-configurable
                 // via "Show Agent Details" toggle in Appearance settings).
@@ -5749,16 +5873,17 @@ private struct SessionCard: View {
                     .fixedSize(horizontal: false, vertical: isCompletion)
                 }
             }
+            .frame(minHeight: hasSecondaryRows ? nil : 36, alignment: .leading)
         }
         .padding(.leading, 14)
         .padding(.trailing, 14)
-        .padding(.vertical, isQuietIdleCard ? 7 : 10)
+        .padding(.vertical, 9)
         .background(cardBackground(cornerRadius: 10))
         .padding(.horizontal, 6)
     }
 
     /// Character + subagent icons (kept steady across thinking/tool transitions).
-    private var mascotColumn: some View {
+    private func mascotColumn(topPadding: CGFloat) -> some View {
         VStack(spacing: 3) {
             MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 32, animate: session.effectiveDisplayStatus != .idle)
             if showAgentDetails && !session.subagents.isEmpty {
@@ -5779,6 +5904,7 @@ private struct SessionCard: View {
                 }
             }
         }
+        .padding(.top, topPadding)
         .frame(width: 36)
     }
 
@@ -5830,8 +5956,9 @@ private struct SessionCard: View {
     }
 
     /// Clean Vibe Island-style header: glowing status dot only when active/unread, crisp SF Pro title, calm right metadata.
-    private var comfortableHeader: some View {
+    private func comfortableHeader(allowsPromptFallback: Bool) -> some View {
         let isUnread = appState.isSessionUnread(sessionId)
+        let isArchived = appState.isSessionArchived(sessionId)
         let isRestingUnread = isUnread && (cardStatus == .idle || cardStatus == .done)
         let dotColor: Color = isRestingUnread
             ? Self.unreadFrameColor
@@ -5854,7 +5981,8 @@ private struct SessionCard: View {
                 projectColor: .white.opacity(0.95),
                 sessionFontSize: fontSize + 0.5,
                 sessionColor: .white.opacity(0.68),
-                dividerColor: .white.opacity(0.32)
+                dividerColor: .white.opacity(0.32),
+                allowsPromptFallback: allowsPromptFallback
             )
             // The line itself fills the gap up to the tags: a Spacer here took
             // a share of the row and truncated a short name beside blank space.
@@ -5867,28 +5995,36 @@ private struct SessionCard: View {
                 SessionCardHubBadgesView(
                     isUnread: isUnread,
                     isPinned: appState.isSessionPinned(sessionId),
+                    isArchived: isArchived,
                     bypassMode: appState.bypassMode(forSession: sessionId),
                     compactionText: session.status != .idle ? appState.compactionElapsedText(forSession: sessionId) : nil,
                     shortcutIndex: nil
                 )
-                if let remote = session.remoteDisplayName {
-                    SessionTag("@\(remote)", color: .white.opacity(0.65), maxWidth: 100)
-                        .help("@\(remote)")
+                if hovering && !isCompletion {
+                    hoverActionsView
+                        .transition(.opacity)
+                } else {
+                    if let remote = session.remoteDisplayName {
+                        SessionTag("@\(remote)", color: .white.opacity(0.65), maxWidth: 100)
+                            .help("@\(remote)")
+                    }
+                    if !showAgentDetails && !session.subagents.isEmpty {
+                        let activeSubs = session.subagents.values.filter { $0.status != .idle }.count
+                        let label = activeSubs > 0 ? "+\(activeSubs)/\(session.subagents.count)" : "+\(session.subagents.count)"
+                        SessionTag(label, color: .white.opacity(0.62))
+                    }
+                    if session.isYoloMode == true {
+                        SessionTag("YOLO", color: Color(red: 1.0, green: 0.45, blue: 0.45))
+                    }
+                    if showModelLabel, let modelLabel = session.compactModelLabel {
+                        SessionTag(modelLabel, color: .white.opacity(0.68), maxWidth: 165)
+                            .help(session.modelLabel ?? session.model ?? modelLabel)
+                    }
+                    if shouldShowTerminalBadge {
+                        TerminalBadge(session: session)
+                    }
+                    SessionTag(timeAgo(session.lastActivity), color: .white.opacity(0.45))
                 }
-                if !showAgentDetails && !session.subagents.isEmpty {
-                    let activeSubs = session.subagents.values.filter { $0.status != .idle }.count
-                    let label = activeSubs > 0 ? "+\(activeSubs)/\(session.subagents.count)" : "+\(session.subagents.count)"
-                    SessionTag(label, color: .white.opacity(0.62))
-                }
-                if session.isYoloMode == true {
-                    SessionTag("YOLO", color: Color(red: 1.0, green: 0.45, blue: 0.45))
-                }
-                if showModelLabel, let modelLabel = session.modelLabel {
-                    SessionTag(modelLabel, color: .white.opacity(0.68), maxWidth: 220)
-                        .help(session.model ?? modelLabel)
-                }
-                TerminalBadge(session: session)
-                SessionTag(timeAgo(session.startTime), color: .white.opacity(0.45))
             }
         }
     }
@@ -5899,27 +6035,13 @@ private struct SessionCard: View {
 
     /// Chat history + live status.
     @ViewBuilder
-    private var chatAndLiveRows: some View {
-        let live = liveRow
-        // When a quiet idle card already has an explicit recap row below, skip
-        // stacking older recentMessages above it so it stays ultra-concise.
-        let suppressHistoryForRecap = isQuietIdleCard && showSessionRecap && session.visibleRecap != nil
-        if (!session.recentMessages.isEmpty && !suppressHistoryForRecap) || live != nil {
+    private func chatAndLiveRows(
+        visibleMessages: [ChatMessage],
+        live: LiveRow?,
+        showsInterruptedSummary: Bool
+    ) -> some View {
+        if !visibleMessages.isEmpty || (live != nil && showToolStatus) || showsInterruptedSummary {
             VStack(alignment: .leading, spacing: 3) {
-                let visibleMessages: [ChatMessage] = {
-                    if suppressHistoryForRecap { return [] }
-                    if isQuietIdleCard {
-                        // Show only the single latest message (preferring the latest reply)
-                        // on one clean line so idle cards stay slim and scannable.
-                        if let latestReply = session.recentMessages.last(where: { !$0.isUser }) {
-                            return [latestReply]
-                        }
-                        return Array(session.recentMessages.suffix(1))
-                    }
-                    return session.status != .idle
-                        ? Array(session.recentMessages.suffix(2))
-                        : session.recentMessages
-                }()
                 let fullReplyId = CompletionReplyMetrics.fullReplyId(in: visibleMessages, isCompletionCard: isCompletion)
                 let olderReplyLimit: Int? = isCompletion
                     ? CompletionReplyMetrics.olderReplyLineLimit(aiLineLimit)
@@ -5935,6 +6057,14 @@ private struct SessionCard: View {
                         isCompletionReply: msg.id == fullReplyId,
                         pinsHeight: isCompletion
                     )
+                }
+
+                if showsInterruptedSummary {
+                    Text(L10n.shared["session_interrupted_summary"])
+                        .font(.system(size: fontSize, weight: .regular))
+                        .italic()
+                        .foregroundStyle(.white.opacity(0.46))
+                        .lineLimit(1)
                 }
 
                 // What the agent is doing right now.
@@ -6169,6 +6299,10 @@ private struct SessionCard: View {
                     .frame(width: compactStatusWidth, alignment: .leading)
                 compactActivity
                     .frame(maxWidth: .infinity, alignment: .leading)
+                if hovering && !isCompletion {
+                    hoverActionsView
+                        .transition(.opacity)
+                }
             }
             .frame(minHeight: CompactSessionRowMetrics.rowHeight)
 
@@ -6195,8 +6329,9 @@ private struct SessionCard: View {
     /// recap / reply / prompt.
     @ViewBuilder
     private var compactActivity: some View {
+        let cleanPrompt = SessionTextSanitizer.cleanedPreviewText(session.lastUserPrompt)
         if cardStatus == .needsYou {
-            if let prompt = session.lastUserPrompt {
+            if let prompt = cleanPrompt {
                 SessionGlyphLine(kind: .prompt, text: prompt, fontSize: max(10, fontSize - 1))
             }
         } else if case .tool(let tool)? = liveRow {
@@ -6211,7 +6346,7 @@ private struct SessionCard: View {
                 }
             }
         } else if cardStatus == .working || cardStatus == .thinking {
-            if let prompt = session.lastUserPrompt {
+            if let prompt = cleanPrompt {
                 SessionGlyphLine(kind: .prompt, text: prompt, fontSize: max(10, fontSize - 1))
             } else if liveRow == .thinking {
                 TypingIndicator(fontSize: max(10, fontSize - 1), label: L10n.shared["typing_thinking"])
@@ -6221,8 +6356,14 @@ private struct SessionCard: View {
             SessionGlyphLine(kind: .recap, text: recap.text, fontSize: max(10, fontSize - 1))
         } else if let reply = session.lastAssistantMessage {
             SessionGlyphLine(kind: .reply, text: reply, fontSize: max(10, fontSize - 1))
-        } else if let prompt = session.lastUserPrompt {
+        } else if let prompt = cleanPrompt {
             SessionGlyphLine(kind: .prompt, text: prompt, fontSize: max(10, fontSize - 1))
+        } else if session.interrupted {
+            Text(L10n.shared["session_interrupted_summary"])
+                .font(.system(size: max(10, fontSize - 1)))
+                .italic()
+                .foregroundStyle(.white.opacity(0.46))
+                .lineLimit(1)
         }
     }
 
@@ -6269,7 +6410,7 @@ private struct SessionCard: View {
                 shape.fill(Color.black.opacity(hovering ? 0.28 : 0.18))
                 shape.fill(hovering ? Color.white.opacity(0.10) : Color.white.opacity(0.045))
             } else {
-                shape.fill(hovering ? Color.white.opacity(0.07) : Color.white.opacity(0.018))
+                shape.fill(hovering ? Color.white.opacity(0.075) : Color.white.opacity(0.028))
             }
             if let tint {
                 shape.fill(tint)
@@ -6291,7 +6432,7 @@ private struct SessionCard: View {
                     lineWidth: 0.65
                 )
             } else {
-                shape.strokeBorder(Color.white.opacity(hovering ? 0.10 : 0.035), lineWidth: 0.5)
+                shape.strokeBorder(Color.white.opacity(hovering ? 0.15 : 0.065), lineWidth: 0.5)
             }
         }
         .accessibilityHidden(true)

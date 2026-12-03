@@ -4,6 +4,20 @@ All notable changes to Orim Island are documented in this file.
 
 Orim Island is built on the MIT-licensed foundation of [wxtsky/CodeIsland](https://github.com/wxtsky/CodeIsland).
 
+## [v1.0.0] - 2026-12-03
+
+### English
+- **Inline Session Hover Actions & Single-Card Removal**: Added hover action pills (`Archive`, `Pin`, `Remove`) on the right edge of session cards across all density modes, added single-session removal to the context menu, and upgraded the header archive toggle into a counted capsule.
+- **Refined Card Layout & Noise Reduction**: Unified single-line and multi-line card vertical alignment, filtered internal CLI interrupt placeholders (`[Request interrupted by user...]`), replaced raw `#shortId` hashes with prompt-derived headlines, compacted verbose gateway model IDs (`Gemini 4 Hydrogen · xhigh`), deduplicated redundant native host app badges, and displayed `lastActivity` timestamps.
+- **Reliable Google Antigravity Jump & Title Sync**: Rebuilt Antigravity conversation jumping with explicit Accessibility permission prompting, async Electron DOM readiness retries, shallow BFS `Sidebar` lookup, automatic collapsed-project expansion, and live Sidebar conversation title backfilling; added a setting to hide one-shot utility helper sessions.
+- **macOS Liquid Glass & Settings Polish**: Added native macOS Liquid Glass material mode with adjustable opacity, placed the thinking indicator cleanly beneath the mascot, and upgraded the Settings UI and `QuestionBar` layout.
+
+### 中文
+- **会话卡片悬停快捷操作与单条移除**：在所有密度模式的卡片右侧新增悬停快捷胶囊（默认`归档隐藏`、`置顶`、`移除此对话`），右键菜单补齐单条会话移除，并将顶栏归档开关升级为带计数胶囊。
+- **卡片视觉对齐与信息降噪**：统一单行与多行卡片垂直居中对齐，过滤`[Request interrupted by user...]`等内部中断占位符，用提问摘要替代`#shortId`哈希尾号，智能精简网关长模型标签（如`Gemini 4 Hydrogen · xhigh`），去除同品牌原生宿主重复徽章，并将卡片时间修正为最后活跃时间（`lastActivity`）。
+- **Google Antigravity精准跳转与原生标题同步**：重构Antigravity会话跳转（补齐辅助功能授权引导、Electron DOM异步就绪重试、浅层BFS侧栏定位与跨项目分组自动展开），支持自动同步Antigravity侧栏原生对话标题，并新增隐藏一次性内部辅助会话开关。
+- **macOS液态玻璃与设置体验升级**：新增原生macOS Liquid Glass材质模式与不透明度滑块，优化吉祥物下方思考态指示器、`QuestionBar`排版与设置界面视觉体验。
+
 ## [v1.2.2] - 2026-11-29
 
 ### English

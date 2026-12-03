@@ -341,6 +341,17 @@ final class GoogleAntigravitySupportTests: XCTestCase {
                 conversationId: targetId
             )
         )
+        XCTAssertEqual(
+            TerminalActivator.extractAntigravityConversationId(
+                from: "https://127.0.0.1:50756/c/\(targetId)?project=abc"
+            ),
+            targetId
+        )
+        XCTAssertNil(
+            TerminalActivator.extractAntigravityConversationId(
+                from: "https://127.0.0.1:50756/?project=\(targetId)"
+            )
+        )
     }
 
     func testAntigravityCandidateConversationIDsPreferSelfThenParent() {

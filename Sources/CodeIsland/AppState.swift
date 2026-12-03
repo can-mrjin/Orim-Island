@@ -100,6 +100,12 @@ final class AppState {
     var suppressHoverUntilPointerLeaves: Bool = false
     @ObservationIgnored
     var antigravityLinkScanInFlight: Bool = false
+    @ObservationIgnored
+    var antigravityTitleScanInFlight: Bool = false
+    @ObservationIgnored
+    var lastAntigravityTitleScan: Date = .distantPast
+    @ObservationIgnored
+    var antigravityTitleObserver: NSObjectProtocol?
 
     /// What the user has typed and picked on a question card, by request. The
     /// card's view is rebuilt whenever the island moves to another display or
@@ -294,6 +300,9 @@ final class AppState {
                 claudeQuota.noteExpanded()
             } else {
                 claudeQuota.noteCollapsed()
+            }
+            if surface == .sessionList {
+                backfillAntigravitySidebarTitlesIfNeeded()
             }
             if surface != oldValue {
                 followUps.surfaceChanged(surface)
@@ -1172,7 +1181,40 @@ final class AppState {
         scheduleSave()
     }
 
-    /// Whether an input may bring back a card the user removed. Any input may
+    /// Removes a single session card (plus any directly attached child sessions)
+    /// from the active list and records tombstones so passive discovery does not
+    /// immediately bring it back until new active work arrives.
+    func removeSingleSessionCard(_ sessionId: String) {
+        guard sessions[sessionId] != nil else { return }
+        var group: Set<String> = [sessionId]
+        for (id, snap) in sessions where snap.parentSessionId == sessionId {
+            group.insert(id)
+        }
+        let now = Date()
+        for id in group {
+            manuallyRemovedSessions[id] = now
+            manuallyRemovedSessionPeers[id] = group
+            hubState.unreadSince.removeValue(forKey: id)
+            hubState.archivedIds.remove(id)
+            hubState.pinnedIds.removeAll { $0 == id }
+        }
+        persistHubState()
+        for id in group.sorted() {
+            followUps.completionSeen(sessionId: id)
+            removeSession(id, refresh: false)
+        }
+        if manuallyRemovedSessions.count > 1024 {
+            let oldest = manuallyRemovedSessions.sorted { $0.value < $1.value }
+                .prefix(manuallyRemovedSessions.count - 1024)
+            for entry in oldest {
+                manuallyRemovedSessions.removeValue(forKey: entry.key)
+                manuallyRemovedSessionPeers.removeValue(forKey: entry.key)
+            }
+        }
+        startRotationIfNeeded()
+        refreshDerivedState()
+        scheduleSave()
+    }
     /// for a card that was not removed. A removed card comes back — its whole
     /// group with it — for work; passive input (a store snapshot, a hook
     /// trailing the finished turn, a delayed read) leaves it away, and so does

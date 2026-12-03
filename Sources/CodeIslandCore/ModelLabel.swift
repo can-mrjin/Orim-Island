@@ -149,6 +149,66 @@ public enum ModelLabel {
         return "\(name) · \(effort)"
     }
 
+    /// Compact model label tailored for session card pills: simplifies verbose
+    /// Gemini gateway IDs (e.g. `gemini-4-hydrogen-tiered-xhigh` -> `Gemini 4 Hydrogen · xhigh`),
+    /// omits default `medium` effort, and avoids repeating an effort embedded in the model ID.
+    public static func compactCardLabel(model: String?, effort: String?) -> String? {
+        guard let rawDisplay = displayName(for: model) else { return nil }
+        var cleanName = rawDisplay
+        var embeddedEffort: String?
+
+        if rawDisplay.lowercased().hasPrefix("gemini-") {
+            let noiseTokens: Set<String> = ["tiered", "preview", "latest", "exp"]
+            let effortTokens: Set<String> = ["xhigh", "high", "medium", "low", "minimal", "max"]
+            var tokens = rawDisplay
+                .split(separator: "-")
+                .map(String.init)
+                .filter { !noiseTokens.contains($0.lowercased()) }
+
+            // Drop trailing MM DD date pairs like "-05-06"
+            if tokens.count >= 3,
+               let last = tokens.last,
+               let prev = tokens.dropLast().last,
+               last.count == 2, last.allSatisfy(\.isNumber),
+               prev.count == 2, prev.allSatisfy(\.isNumber) {
+                tokens.removeLast(2)
+            }
+
+            if let last = tokens.last, effortTokens.contains(last.lowercased()) {
+                embeddedEffort = last.lowercased()
+                tokens.removeLast()
+            }
+
+            if !tokens.isEmpty {
+                cleanName = tokens.map { token in
+                    if token.allSatisfy({ $0.isNumber || $0 == "." }) {
+                        return token
+                    }
+                    return capitalized(token.lowercased())
+                }.joined(separator: " ")
+            }
+        }
+
+        let explicitEffort = normalizedEffort(effort)
+        let resolvedEffort: String?
+        if explicitEffort == "medium", let embeddedEffort {
+            resolvedEffort = embeddedEffort
+        } else {
+            resolvedEffort = explicitEffort ?? embeddedEffort
+        }
+        guard let finalEffort = resolvedEffort else {
+            return cleanName
+        }
+        if finalEffort == "medium" {
+            return cleanName
+        }
+        let lowerTokens = Set(cleanName.lowercased().split { $0 == " " || $0 == "-" }.map(String.init))
+        if lowerTokens.contains(finalEffort) {
+            return cleanName
+        }
+        return "\(cleanName) · \(finalEffort)"
+    }
+
     /// Display name for a raw model id, or nil for empty ids and placeholders.
     public static func displayName(for model: String?) -> String? {
         guard var id = model?.trimmingCharacters(in: .whitespacesAndNewlines),

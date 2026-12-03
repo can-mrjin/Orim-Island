@@ -1867,13 +1867,44 @@ struct TerminalActivator {
         conversationId: String
     ) -> Bool {
         let trimmedId = conversationId.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedId.isEmpty, let url = URL(string: urlString) else { return false }
-        let components = url.pathComponents.filter { $0 != "/" }
-        guard components.count == 2,
-              components[0].caseInsensitiveCompare("c") == .orderedSame else {
+        guard !trimmedId.isEmpty,
+              let extracted = extractAntigravityConversationId(from: urlString) else {
             return false
         }
-        return components[1].caseInsensitiveCompare(trimmedId) == .orderedSame
+        return extracted.caseInsensitiveCompare(trimmedId) == .orderedSame
+    }
+
+    /// Extracts `<conversationId>` from an Antigravity `/c/<conversationId>` URL.
+    static func extractAntigravityConversationId(from urlString: String) -> String? {
+        guard let url = URL(string: urlString) else { return nil }
+        let components = url.pathComponents.filter { $0 != "/" }
+        guard components.count == 2,
+              components[0].caseInsensitiveCompare("c") == .orderedSame,
+              !components[1].isEmpty else {
+            return nil
+        }
+        return components[1]
+    }
+
+    /// Reads `[conversationId.lowercased(): title]` from currently open Antigravity
+    /// Sidebar links via Accessibility when permission is already granted.
+    static func readOpenAntigravitySidebarTitles() -> [String: String] {
+        guard hasAccessibilityPermission(prompt: false),
+              let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.antigravity").first else {
+            return [:]
+        }
+        let appEl = AXUIElementCreateApplication(app.processIdentifier)
+        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        guard let windows = antigravityWindows(of: appEl) else { return [:] }
+        var titles: [String: String] = [:]
+        for window in windows {
+            guard let sidebar = findAntigravitySidebar(in: window) else { continue }
+            for (id, title) in collectAntigravitySidebarTitles(in: sidebar) where titles[id] == nil {
+                titles[id] = title
+            }
+        }
+        return titles
     }
 
     private static func activateAntigravityConversation(
@@ -1890,56 +1921,132 @@ struct TerminalActivator {
         app.activate(options: [.activateAllWindows])
 
         let candidates = antigravityCandidateConversationIDs(session: session, sessionId: sessionId)
-        guard !candidates.isEmpty, hasAccessibilityPermission(prompt: false) else { return }
+        guard !candidates.isEmpty else { return }
+        guard hasAccessibilityPermission(prompt: false) else {
+            // Prompt the user to grant Accessibility permission instead of silently failing.
+            _ = hasAccessibilityPermission(prompt: true)
+            return
+        }
         let pid = app.processIdentifier
+        let projectName: String? = {
+            guard let cwd = session.cwd, !cwd.isEmpty else { return nil }
+            let resolved = session.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return resolved.isEmpty ? nil : resolved
+        }()
 
         DispatchQueue.global(qos: .userInteractive).async {
             let appEl = AXUIElementCreateApplication(pid)
-            // Electron/Chromium exposes its DOM accessibility tree on demand when
+            // Electron/Chromium exposes its DOM accessibility tree asynchronously when
             // AXEnhancedUserInterface or AXManualAccessibility is enabled.
             AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
             AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
 
-            guard let windows = antigravityWindows(of: appEl), !windows.isEmpty else { return }
+            let retryDelaysMicros: [useconds_t] = [0, 80_000, 140_000, 220_000]
+            var observedSidebars: [(window: AXUIElement, sidebar: AXUIElement)] = []
 
-            if pressMatchingAntigravitySidebarLink(
-                in: windows,
-                candidates: candidates,
-                generation: generation
-            ) {
-                return
-            }
-
-            // If the Sidebar was collapsed on the target window, toggle it open once and retry.
-            for window in windows {
+            for delay in retryDelaysMicros {
+                if delay > 0 { usleep(delay) }
                 guard isCurrentActivationGeneration(generation) else { return }
-                if findAntigravityElement(in: window, maxDepth: 22, matching: { role, label in
-                    role == "AXGroup" && label == "Sidebar"
-                }) != nil {
-                    continue
-                }
-                if let toggleBtn = findAntigravityElement(in: window, maxDepth: 18, matching: { role, label in
-                    role == "AXButton" && label == "Toggle Sidebar"
+                guard let windows = antigravityWindows(of: appEl), !windows.isEmpty else { continue }
+
+                if let matchedWindow = windows.first(where: {
+                    windowWebAreaMatchesAnyConversation($0, candidates: candidates)
                 }) {
                     guard isCurrentActivationGeneration(generation) else { return }
-                    AXUIElementPerformAction(toggleBtn, kAXPressAction as CFString)
-                    usleep(180_000)
-                    _ = pressMatchingAntigravitySidebarLink(
-                        in: [window],
-                        candidates: candidates,
-                        generation: generation
-                    )
-                    // Restore the user's collapsed sidebar state after routing completes.
-                    usleep(80_000)
-                    if isCurrentActivationGeneration(generation),
-                       let restoreBtn = findAntigravityElement(in: window, maxDepth: 18, matching: { role, label in
-                           role == "AXButton" && label == "Toggle Sidebar"
-                       }) {
-                        AXUIElementPerformAction(restoreBtn, kAXPressAction as CFString)
-                    }
+                    AXUIElementPerformAction(matchedWindow, kAXRaiseAction as CFString)
                     return
                 }
+
+                observedSidebars = windows.compactMap { window in
+                    findAntigravitySidebar(in: window).map { (window, $0) }
+                }
+                if !observedSidebars.isEmpty {
+                    var titles: [String: String] = [:]
+                    for (_, sidebar) in observedSidebars {
+                        for (id, title) in collectAntigravitySidebarTitles(in: sidebar) where titles[id] == nil {
+                            titles[id] = title
+                        }
+                    }
+                    postObservedAntigravityTitles(titles)
+
+                    if pressMatchingAntigravitySidebarLink(
+                        in: observedSidebars,
+                        candidates: candidates,
+                        generation: generation
+                    ) {
+                        return
+                    }
+                }
             }
+
+            // Cross-project collapsed group fallback: expand matching project section and retry.
+            if !observedSidebars.isEmpty, let projectName {
+                for (window, sidebar) in observedSidebars {
+                    guard isCurrentActivationGeneration(generation) else { return }
+                    if let projectButton = findAntigravityProjectButton(in: sidebar, projectName: projectName) {
+                        AXUIElementPerformAction(projectButton, kAXPressAction as CFString)
+                        usleep(180_000)
+                        guard isCurrentActivationGeneration(generation) else { return }
+                        postObservedAntigravityTitles(collectAntigravitySidebarTitles(in: sidebar))
+                        if pressMatchingAntigravitySidebarLink(
+                            in: [(window, sidebar)],
+                            candidates: candidates,
+                            generation: generation
+                        ) {
+                            return
+                        }
+                    }
+                }
+            }
+
+            // Collapsed Sidebar fallback: temporarily toggle Sidebar open, select conversation, then restore.
+            if observedSidebars.isEmpty, let windows = antigravityWindows(of: appEl) {
+                for window in windows {
+                    guard isCurrentActivationGeneration(generation) else { return }
+                    if let toggleBtn = findAntigravityToggleSidebarButton(in: window) {
+                        AXUIElementPerformAction(toggleBtn, kAXPressAction as CFString)
+                        usleep(200_000)
+                        guard isCurrentActivationGeneration(generation) else { return }
+                        if let sidebar = findAntigravitySidebar(in: window) {
+                            postObservedAntigravityTitles(collectAntigravitySidebarTitles(in: sidebar))
+                            var didPress = pressMatchingAntigravitySidebarLink(
+                                in: [(window, sidebar)],
+                                candidates: candidates,
+                                generation: generation
+                            )
+                            if !didPress, let projectName,
+                               let projectButton = findAntigravityProjectButton(in: sidebar, projectName: projectName) {
+                                AXUIElementPerformAction(projectButton, kAXPressAction as CFString)
+                                usleep(180_000)
+                                guard isCurrentActivationGeneration(generation) else { return }
+                                didPress = pressMatchingAntigravitySidebarLink(
+                                    in: [(window, sidebar)],
+                                    candidates: candidates,
+                                    generation: generation
+                                )
+                            }
+                            _ = didPress
+                        }
+                        usleep(80_000)
+                        if isCurrentActivationGeneration(generation),
+                           let restoreBtn = findAntigravityToggleSidebarButton(in: window) {
+                            AXUIElementPerformAction(restoreBtn, kAXPressAction as CFString)
+                        }
+                        return
+                    }
+                }
+            }
+        }
+    }
+
+    private static func postObservedAntigravityTitles(_ titles: [String: String]) {
+        guard !titles.isEmpty else { return }
+        DispatchQueue.main.async {
+            NotificationCenter.default.post(
+                name: .codeIslandAntigravityTitlesObserved,
+                object: nil,
+                userInfo: ["titles": titles]
+            )
         }
     }
 
@@ -1952,20 +2059,89 @@ struct TerminalActivator {
         return windows
     }
 
+    private static func windowWebAreaMatchesAnyConversation(
+        _ window: AXUIElement,
+        candidates: [String]
+    ) -> Bool {
+        var matched = false
+        traverseAntigravityBFS(root: window, maxDepth: 12, maxVisited: 800) { el in
+            let role = axStringAttribute(el, kAXRoleAttribute as CFString) ?? ""
+            guard role == "AXWebArea" else { return false }
+            if let urlStr = axURLStringAttribute(el),
+               candidates.contains(where: { antigravityConversationLinkMatches(urlString: urlStr, conversationId: $0) }) {
+                matched = true
+                return true
+            }
+            return false
+        }
+        return matched
+    }
+
+    private static func findAntigravitySidebar(in window: AXUIElement) -> AXUIElement? {
+        var found: AXUIElement?
+        traverseAntigravityBFS(root: window, maxDepth: 20, maxVisited: 4000) { el in
+            let role = axStringAttribute(el, kAXRoleAttribute as CFString) ?? ""
+            let label = axStringAttribute(el, kAXDescriptionAttribute as CFString)
+                ?? axStringAttribute(el, kAXTitleAttribute as CFString)
+                ?? ""
+            if (role == "AXGroup" && (label == "Sidebar" || label == "侧边栏"))
+                || role == "AXLandmarkNavigation" {
+                found = el
+                return true
+            }
+            return false
+        }
+        return found
+    }
+
+    private static func findAntigravityToggleSidebarButton(in window: AXUIElement) -> AXUIElement? {
+        var found: AXUIElement?
+        traverseAntigravityBFS(root: window, maxDepth: 18, maxVisited: 3000) { el in
+            let role = axStringAttribute(el, kAXRoleAttribute as CFString) ?? ""
+            guard role == "AXButton" else { return false }
+            let label = axStringAttribute(el, kAXDescriptionAttribute as CFString)
+                ?? axStringAttribute(el, kAXTitleAttribute as CFString)
+                ?? ""
+            if label == "Toggle Sidebar" || label == "切换侧边栏" {
+                found = el
+                return true
+            }
+            return false
+        }
+        return found
+    }
+
+    private static func findAntigravityProjectButton(
+        in sidebar: AXUIElement,
+        projectName: String
+    ) -> AXUIElement? {
+        var found: AXUIElement?
+        traverseAntigravityBFS(root: sidebar, maxDepth: 18, maxVisited: 5000) { el in
+            let role = axStringAttribute(el, kAXRoleAttribute as CFString) ?? ""
+            guard role == "AXButton" else { return false }
+            let title = axStringAttribute(el, kAXTitleAttribute as CFString)
+            let desc = axStringAttribute(el, kAXDescriptionAttribute as CFString)
+            if title?.caseInsensitiveCompare(projectName) == .orderedSame
+                || desc?.caseInsensitiveCompare(projectName) == .orderedSame {
+                found = el
+                return true
+            }
+            return false
+        }
+        return found
+    }
+
     private static func pressMatchingAntigravitySidebarLink(
-        in windows: [AXUIElement],
+        in sidebars: [(window: AXUIElement, sidebar: AXUIElement)],
         candidates: [String],
         generation: UInt64
     ) -> Bool {
-        for window in windows {
-            guard let sidebar = findAntigravityElement(in: window, maxDepth: 22, matching: { role, label in
-                role == "AXGroup" && label == "Sidebar"
-            }) else { continue }
-
+        for (window, sidebar) in sidebars {
             for candidateId in candidates {
-                if let link = findAntigravityConversationLink(in: sidebar, conversationId: candidateId, maxDepth: 14) {
+                if let link = findAntigravityConversationLink(in: sidebar, conversationId: candidateId, maxDepth: 24) {
                     guard isCurrentActivationGeneration(generation) else { return true }
                     AXUIElementPerformAction(link, kAXPressAction as CFString)
+                    AXUIElementPerformAction(window, kAXRaiseAction as CFString)
                     return true
                 }
             }
@@ -1973,61 +2149,86 @@ struct TerminalActivator {
         return false
     }
 
-    private static func findAntigravityElement(
-        in root: AXUIElement,
-        maxDepth: Int,
-        matching predicate: (String, String) -> Bool
-    ) -> AXUIElement? {
-        var stack: [(AXUIElement, Int)] = [(root, 0)]
-        var visited = 0
-        while let (el, depth) = stack.popLast() {
-            visited += 1
-            if visited > 4000 { return nil }
-            let role = axStringAttribute(el, kAXRoleAttribute as CFString) ?? ""
-            let label = axStringAttribute(el, kAXDescriptionAttribute as CFString)
-                ?? axStringAttribute(el, kAXTitleAttribute as CFString)
-                ?? ""
-            if predicate(role, label) { return el }
-            guard depth < maxDepth else { continue }
-            var childrenRef: CFTypeRef?
-            if AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &childrenRef) == .success,
-               let children = childrenRef as? [AXUIElement] {
-                for child in children.reversed() {
-                    stack.append((child, depth + 1))
-                }
-            }
-        }
-        return nil
-    }
-
     private static func findAntigravityConversationLink(
         in sidebar: AXUIElement,
         conversationId: String,
         maxDepth: Int
     ) -> AXUIElement? {
-        var stack: [(AXUIElement, Int)] = [(sidebar, 0)]
-        var visited = 0
-        while let (el, depth) = stack.popLast() {
-            visited += 1
-            if visited > 6000 { return nil }
+        var preferredLink: AXUIElement?
+        var fallbackMatch: AXUIElement?
+        traverseAntigravityBFS(root: sidebar, maxDepth: maxDepth, maxVisited: 16_000) { el in
+            guard let urlString = axURLStringAttribute(el),
+                  antigravityConversationLinkMatches(urlString: urlString, conversationId: conversationId) else {
+                return false
+            }
             let role = axStringAttribute(el, kAXRoleAttribute as CFString) ?? ""
             if role == "AXLink" {
-                var urlRef: CFTypeRef?
-                if AXUIElementCopyAttributeValue(el, kAXURLAttribute as CFString, &urlRef) == .success {
-                    let urlString = (urlRef as? URL)?.absoluteString ?? (urlRef as? String ?? "")
-                    if antigravityConversationLinkMatches(urlString: urlString, conversationId: conversationId) {
-                        return el
-                    }
-                }
+                preferredLink = el
+                return true
             }
+            if fallbackMatch == nil {
+                fallbackMatch = el
+            }
+            return false
+        }
+        return preferredLink ?? fallbackMatch
+    }
+
+    private static func collectAntigravitySidebarTitles(in sidebar: AXUIElement) -> [String: String] {
+        var titles: [String: String] = [:]
+        traverseAntigravityBFS(root: sidebar, maxDepth: 24, maxVisited: 16_000) { el in
+            let role = axStringAttribute(el, kAXRoleAttribute as CFString) ?? ""
+            guard role == "AXLink",
+                  let urlString = axURLStringAttribute(el),
+                  let conversationId = extractAntigravityConversationId(from: urlString) else {
+                return false
+            }
+            if let title = axStringAttribute(el, kAXDescriptionAttribute as CFString)
+                ?? axStringAttribute(el, kAXTitleAttribute as CFString),
+               !title.isEmpty {
+                titles[conversationId.lowercased()] = title
+            }
+            return false
+        }
+        return titles
+    }
+
+    private static func traverseAntigravityBFS(
+        root: AXUIElement,
+        maxDepth: Int,
+        maxVisited: Int,
+        visitor: (AXUIElement) -> Bool
+    ) {
+        var queue: [(AXUIElement, Int)] = [(root, 0)]
+        var head = 0
+        var visited = 0
+        while head < queue.count, visited < maxVisited {
+            let (el, depth) = queue[head]
+            head += 1
+            visited += 1
+            if visitor(el) { return }
             guard depth < maxDepth else { continue }
             var childrenRef: CFTypeRef?
             if AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &childrenRef) == .success,
                let children = childrenRef as? [AXUIElement] {
-                for child in children.reversed() {
-                    stack.append((child, depth + 1))
+                for child in children {
+                    queue.append((child, depth + 1))
                 }
             }
+        }
+    }
+
+    private static func axURLStringAttribute(_ el: AXUIElement) -> String? {
+        var urlRef: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, kAXURLAttribute as CFString, &urlRef) == .success else {
+            return nil
+        }
+        if let url = urlRef as? URL {
+            return url.absoluteString
+        }
+        if let s = urlRef as? String {
+            let trimmed = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
         }
         return nil
     }
@@ -2046,4 +2247,8 @@ struct TerminalActivator {
         ] as CFDictionary
         return AXIsProcessTrustedWithOptions(options)
     }
+}
+
+extension Notification.Name {
+    static let codeIslandAntigravityTitlesObserved = Notification.Name("CodeIslandAntigravityTitlesObserved")
 }
