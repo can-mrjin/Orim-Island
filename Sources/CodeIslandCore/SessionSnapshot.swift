@@ -4,6 +4,7 @@ public enum SessionTitleSource: String, Sendable, Codable {
     case codexThreadName
     case claudeCustomTitle
     case claudeAiTitle
+    case antigravityAnnotation
 }
 
 public struct SessionSnapshot: Sendable {
@@ -794,7 +795,7 @@ public struct SessionSnapshot: Sendable {
         case "opencode": return "OpenCode"
         case "mimo": return "MiMo"
         case "antigravity": return "AntiGravity"
-        case "google-antigravity": return "Google Antigravity"
+        case "google-antigravity": return termBundleId == "com.google.antigravity-ide" ? "Antigravity IDE" : "Google Antigravity"
         case "workbuddy": return "WorkBuddy"
         case "hermes": return "Hermes"
         case "grok": return "Grok CLI"
@@ -867,6 +868,7 @@ public struct SessionSnapshot: Sendable {
         "com.openai.codex": "Codex",
         "ai.opencode.desktop": "OpenCode",
         "com.google.antigravity": "Antigravity",
+        "com.google.antigravity-ide": "Antigravity IDE",
         // Claude Code Desktop (#211): local Code-tab sessions run the same engine
         // and fire the same ~/.claude/settings.json hooks as the CLI.
         "com.anthropic.claudefordesktop": "Claude",
@@ -896,6 +898,7 @@ public struct SessionSnapshot: Sendable {
         // Google Antigravity IDE — its integrated terminal launches the agy CLI,
         // whose hooks report --source google-antigravity (#215).
         "com.google.antigravity": "google-antigravity",
+        "com.google.antigravity-ide": "google-antigravity",
         // Claude Code Desktop (#211) — hook subprocesses inherit the app's
         // __CFBundleIdentifier, so desktop Code sessions arrive tagged with it.
         "com.anthropic.claudefordesktop": "claude",
@@ -1745,6 +1748,17 @@ private func applyHookEvent(
                 break
             }
         }
+    case "PreInvocation":
+        sessions[sessionId]?.interrupted = false
+        sessions[sessionId]?.lastTurnFailed = false
+        if (event.rawJSON["invocationNum"] as? Int) == 1 {
+            sessions[sessionId]?.clearRecapIfSuperseded(byPromptAt: Date())
+        }
+        if !isWaiting {
+            sessions[sessionId]?.status = .processing
+            sessions[sessionId]?.currentTool = nil
+            sessions[sessionId]?.toolDescription = nil
+        }
     case "PreCompact":
         sessions[sessionId]?.status = .processing
         if sessions[sessionId]?.source == "codex" {
@@ -1930,7 +1944,8 @@ public func fillMissingParentMetadataFromSubagentEvent(
         if let cwd = event.rawJSON["cwd"] as? String, !cwd.isEmpty,
            !SessionSnapshot.isUnhelpfulHookCwd(cwd) {
             sessions[sessionId]?.cwd = cwd
-        } else if let roots = event.rawJSON["workspace_roots"] as? [String],
+        } else if let roots = (event.rawJSON["workspace_roots"] as? [String])
+            ?? (event.rawJSON["workspacePaths"] as? [String]),
                   let first = roots.first, !first.isEmpty {
             sessions[sessionId]?.cwd = first
         } else if let tp = event.rawJSON["transcript_path"] as? String,
@@ -2083,7 +2098,8 @@ public func extractMetadata(into sessions: inout [String: SessionSnapshot], sess
     }
     if sessions[sessionId]?.cwd == nil
         || SessionSnapshot.isUnhelpfulHookCwd(sessions[sessionId]?.cwd ?? ""),
-       let roots = event.rawJSON["workspace_roots"] as? [String],
+       let roots = (event.rawJSON["workspace_roots"] as? [String])
+        ?? (event.rawJSON["workspacePaths"] as? [String]),
        let first = roots.first, !first.isEmpty {
         sessions[sessionId]?.cwd = first
     } else if sessions[sessionId]?.cwd == nil
@@ -2224,6 +2240,15 @@ public func extractMetadata(into sessions: inout [String: SessionSnapshot], sess
        !sessionTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
         sessions[sessionId]?.sessionTitle = sessionTitle
     }
+    if let rawLastInput = event.rawJSON["lastUserInput"] as? String {
+        let trimmed = rawLastInput.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, sessions[sessionId]?.lastUserPrompt != trimmed {
+            sessions[sessionId]?.lastUserPrompt = trimmed
+            if sessions[sessionId]?.recentMessages.isEmpty == true {
+                sessions[sessionId]?.addRecentMessage(ChatMessage(isUser: true, text: trimmed))
+            }
+        }
+    }
     if let parentSessionId = SubsessionRouter.parentCardId(in: event.rawJSON) {
         sessions[sessionId]?.parentSessionId = parentSessionId
     }
@@ -2269,9 +2294,16 @@ private func stringFromHookJSONValue(_ value: Any?) -> String? {
     return joined.isEmpty ? nil : joined
 }
 
-/// The model a hook names: top-level `model`, or Hermes's `extra.model`.
+/// The model a hook names: top-level `model`, Antigravity's `modelName` (when
+/// concrete, never `"auto"`), or Hermes's `extra.model`.
 private func hookReportedModel(_ event: HookEvent) -> String? {
     if let model = event.rawJSON["model"] as? String, !model.isEmpty { return model }
+    if let modelName = event.rawJSON["modelName"] as? String {
+        let trimmed = modelName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, trimmed.lowercased() != "auto" {
+            return trimmed
+        }
+    }
     return HermesHookPayload.model(in: event.rawJSON)
 }
 

@@ -625,6 +625,44 @@ final class AppState {
         return !livesWithItsProcess && idleMinutes >= defaultStaleIdleMinutes
     }
 
+    nonisolated static let antigravityAppBundleId = "com.google.antigravity"
+    nonisolated static let antigravityIdeAppBundleId = "com.google.antigravity-ide"
+
+    /// Native desktop apps where multiple conversations share one backend helper/daemon
+    /// (`codex app-server` / Antigravity `language_server`) and lifecycle is owned by
+    /// the host app's `NSWorkspace` running state (`RunningAppBundleCache`).
+    nonisolated static func usesNativeAppHostLifecycle(session: SessionSnapshot?) -> Bool {
+        guard let session else { return false }
+        if session.source == "codex" && session.termBundleId == codexAppBundleId {
+            return true
+        }
+        if session.source == "google-antigravity"
+            && (session.termBundleId == antigravityAppBundleId
+                || session.termBundleId == antigravityIdeAppBundleId) {
+            return true
+        }
+        return false
+    }
+
+    /// Activity timestamp used when settling unmonitored non-idle sessions in
+    /// `cleanupIdleSessions`: fast-paths recent hook activity without disk I/O, and
+    /// incorporates recent `transcriptPath` mtime once hook silence exceeds 180s.
+    nonisolated static func effectiveUnmonitoredActivityDate(
+        for session: SessionSnapshot,
+        now: Date = Date(),
+        fileManager: FileManager = .default
+    ) -> Date {
+        if now.timeIntervalSince(session.lastActivity) <= 180 {
+            return session.lastActivity
+        }
+        guard !session.isRemote,
+              let path = session.transcriptPath, !path.isEmpty,
+              let modifiedAt = (try? fileManager.attributesOfItem(atPath: path))?[.modificationDate] as? Date else {
+            return session.lastActivity
+        }
+        return max(session.lastActivity, modifiedAt)
+    }
+
     nonisolated static func isDaemonBackedSource(_ source: String?) -> Bool {
         guard let normalized = SessionSnapshot.normalizedSupportedSource(source) else { return false }
         return daemonBackedSources.contains(normalized)
@@ -672,7 +710,8 @@ final class AppState {
             && session.status != .idle
             && !session.isRemote
             && !key.hasPrefix(Self.coworkSessionPrefix) {
-            let elapsed = -session.lastActivity.timeIntervalSinceNow
+            let effectiveDate = Self.effectiveUnmonitoredActivityDate(for: session)
+            let elapsed = -effectiveDate.timeIntervalSinceNow
             let threshold: TimeInterval
             switch session.status {
             case .waitingApproval, .waitingQuestion: threshold = 300
@@ -1272,13 +1311,13 @@ final class AppState {
         // An isolated run watches no process: the pids its hooks name are this
         // Mac's real agents, which an orphan sweep could otherwise signal.
         guard !RuntimeEnvironment.isIsolated else { return }
-        // Codex Desktop cards are owned by NSWorkspace/app-server lifecycle. A
-        // CWD lookup can only find an unrelated Codex CLI process (or the
-        // shared Desktop helper), and binding either PID would remove every
-        // Desktop thread when that one process exits. Other native providers
-        // keep their existing monitor behavior.
-        if sessions[sessionId]?.source == "codex",
-           sessions[sessionId]?.termBundleId == Self.codexAppBundleId {
+        // Codex Desktop and Google Antigravity Desktop cards are owned by their
+        // host app NSWorkspace lifecycle (`RunningAppBundleCache`). A shared
+        // backend process (Codex app-server / Antigravity language_server) serves
+        // EVERY conversation simultaneously and restarts independently of any
+        // single chat — binding per-card monitors to that shared PID would delete
+        // all active conversations whenever the backend daemon restarts.
+        if Self.usesNativeAppHostLifecycle(session: sessions[sessionId]) {
             stopMonitor(sessionId)
             sessions[sessionId]?.cliPid = nil
             sessions[sessionId]?.cliStartTime = nil
@@ -1914,11 +1953,13 @@ final class AppState {
         // Silence background noise / user-blocked directory or prompt-prefix sessions.
         // Also re-check on UserPromptSubmit because SessionStart arrives first without
         // a prompt and creates `sessions[sessionId]` before prompt-prefix rules can match.
+        let isInitialPreInvocation = normalizedEventName == "PreInvocation"
+            && (event.rawJSON["invocationNum"] as? Int) == 1
         if sessions[sessionId] == nil {
             if shouldSilenceHookEvent(event) {
                 return
             }
-        } else if normalizedEventName == "UserPromptSubmit",
+        } else if normalizedEventName == "UserPromptSubmit" || isInitialPreInvocation,
                   shouldSilenceHookEvent(event, existingSession: sessions[sessionId]) {
             removeSession(sessionId)
             return

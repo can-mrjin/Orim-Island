@@ -257,6 +257,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
     private var dragStartPanelX: CGFloat?
     private var isDraggingPanel = false
     private var localDragMonitor: Any?
+    private var postCollapseHoverCooldownUntil: CFTimeInterval = 0
     private struct LayoutSettingsSnapshot: Equatable {
         let hideInFullscreen: Bool
         let hideWhenNoSession: Bool
@@ -519,9 +520,15 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         )
         let contentView = NotchHostingView(rootView: rootView)
         contentView.shouldBecomeKeyOnMouseDown = { [weak self] in
-            guard let surface = self?.appState.surface else { return true }
-            if case .completionCard = surface { return false }
-            return true
+            guard let state = self?.appState else { return false }
+            switch state.surface {
+            case .completionCard, .collapsed:
+                return false
+            case .sessionList:
+                return state.hubSearchExpanded || !state.hubSearchQuery.isEmpty
+            case .approvalCard, .questionCard:
+                return true
+            }
         }
         contentView.wantsLayer = true
         contentView.sizingOptions = []
@@ -999,7 +1006,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
     func isActiveTerminalForeground() -> Bool {
         guard let sessionId = appState.activeSessionId,
               let session = appState.sessions[sessionId],
-              session.termApp != nil else { return false }
+              session.termApp != nil || session.termBundleId != nil else { return false }
         return TerminalVisibilityDetector.isTerminalFrontmostForSession(session)
     }
 
@@ -1087,6 +1094,9 @@ class PanelWindowController: NSObject, NSWindowDelegate {
             }
         }
         if newSurface == .collapsed {
+            if appState.suppressHoverUntilPointerLeaves {
+                postCollapseHoverCooldownUntil = CACurrentMediaTime() + 0.55
+            }
             let settings = SettingsManager.shared
             if settings.hideWhenNoSession && appState.activeSessionCount == 0 {
                 autoHideAfterCollapseWork?.cancel()
@@ -1105,6 +1115,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         } else {
             autoHideAfterCollapseWork?.cancel()
             autoHideAfterCollapseWork = nil
+            postCollapseHoverCooldownUntil = 0
             appState.suppressHoverUntilPointerLeaves = false
             updateVisibility()
         }
@@ -1113,6 +1124,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
     private func evaluatePointerHover(at screenPoint: NSPoint) {
         guard !isDraggingPanel else { return }
         let isExpanded = appState.surface.isExpanded
+        let inPostCollapseCooldown = CACurrentMediaTime() < postCollapseHoverCooldownUntil
         // Ultra-fast O(1) reject when collapsed and cursor is anywhere below the menu bar
         // (99% of desktop mouse moves) so moving the mouse around apps uses ~0% CPU.
         if !isExpanded,
@@ -1120,6 +1132,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
            screenPoint.y < frame.maxY - max(currentTopBarHeight, 32) - 16,
            !appState.pointerPrehovering,
            hoverExpandTimer == nil,
+           !inPostCollapseCooldown,
            !appState.suppressHoverUntilPointerLeaves {
             appState.followUps.pointerOverIsland = false
             return
@@ -1134,7 +1147,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         let inside = visibleIslandHitRect(forExpanded: isExpanded)?.contains(screenPoint) == true
         appState.followUps.pointerOverIsland = inside
 
-        if !inside && appState.suppressHoverUntilPointerLeaves {
+        if !inside && !inPostCollapseCooldown && appState.suppressHoverUntilPointerLeaves {
             appState.suppressHoverUntilPointerLeaves = false
         }
 
@@ -1164,7 +1177,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
                 return
             }
 
-            guard settings.hoverToExpand, !appState.suppressHoverUntilPointerLeaves else {
+            guard settings.hoverToExpand, !inPostCollapseCooldown, !appState.suppressHoverUntilPointerLeaves else {
                 hoverExpandTimer?.invalidate()
                 hoverExpandTimer = nil
                 clearPrehoverIfNeeded()
@@ -1223,7 +1236,9 @@ class PanelWindowController: NSObject, NSWindowDelegate {
             clearPrehoverIfNeeded()
             return
         }
-        guard SettingsManager.shared.hoverToExpand, !appState.suppressHoverUntilPointerLeaves else {
+        guard SettingsManager.shared.hoverToExpand,
+              CACurrentMediaTime() >= postCollapseHoverCooldownUntil,
+              !appState.suppressHoverUntilPointerLeaves else {
             clearPrehoverIfNeeded()
             return
         }

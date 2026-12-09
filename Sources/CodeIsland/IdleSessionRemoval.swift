@@ -67,7 +67,7 @@ enum RemovedSessionRevivalEvidence {
     /// Stop, the idle_prompt Notification a minute later, SessionEnd — or
     /// report on work an earlier hook started.
     static let workStartingHooks: Set<String> = [
-        "SessionStart", "UserPromptSubmit", "PreToolUse", "SubagentStart", "PreCompact",
+        "SessionStart", "UserPromptSubmit", "PreInvocation", "PreToolUse", "SubagentStart", "PreCompact",
     ]
 
     /// What a hook that reaches `AppState.handleEvent` says about a removed card.

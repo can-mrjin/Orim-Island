@@ -9,7 +9,7 @@ struct ResolvedSessionTitle: Sendable, Equatable {
 enum SessionTitleStore {
     static func supports(provider: String) -> Bool {
         switch provider {
-        case "codex", "claude":
+        case "codex", "claude", "google-antigravity":
             return true
         default:
             return false
@@ -23,9 +23,72 @@ enum SessionTitleStore {
             return ResolvedSessionTitle(title: title, source: .codexThreadName)
         case "claude":
             return claudeTitle(sessionId: sessionId, cwd: cwd)
+        case "google-antigravity":
+            return antigravityTitle(sessionId: sessionId)
         default:
             return nil
         }
+    }
+
+    /// Reads Antigravity's annotation pbtxt title (`~/.gemini/antigravity/annotations/<id>.pbtxt`)
+    /// so Antigravity cards show their conversation title even before Sidebar AX backfill runs.
+    static func antigravityTitle(
+        sessionId: String,
+        annotationsDir: String = NSHomeDirectory() + "/.gemini/antigravity/annotations"
+    ) -> ResolvedSessionTitle? {
+        let trimmedId = sessionId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedId.isEmpty,
+              !trimmedId.contains("/"),
+              !trimmedId.contains("..") else { return nil }
+        let path = (annotationsDir as NSString).appendingPathComponent("\(trimmedId).pbtxt")
+        guard let raw = try? String(contentsOfFile: path, encoding: .utf8),
+              let title = parseAntigravityAnnotationTitle(in: raw) else {
+            return nil
+        }
+        return ResolvedSessionTitle(title: title, source: .antigravityAnnotation)
+    }
+
+    static func parseAntigravityAnnotationTitle(in pbtxt: String) -> String? {
+        guard let keyRange = pbtxt.range(of: "title:\"") else { return nil }
+        let slice = pbtxt[keyRange.upperBound...]
+        var rawBytes: [UInt8] = []
+        var idx = slice.startIndex
+        while idx < slice.endIndex {
+            let ch = slice[idx]
+            if ch == "\"" { break }
+            if ch == "\\" {
+                let nextIdx = slice.index(after: idx)
+                guard nextIdx < slice.endIndex else { break }
+                let esc = slice[nextIdx]
+                if esc >= "0" && esc <= "3" {
+                    let thirdIdx = slice.index(nextIdx, offsetBy: 2, limitedBy: slice.endIndex)
+                    if let thirdIdx, thirdIdx < slice.endIndex {
+                        let octStr = String(slice[nextIdx...thirdIdx])
+                        if octStr.count == 3,
+                           octStr.allSatisfy({ $0 >= "0" && $0 <= "7" }),
+                           let byte = UInt8(octStr, radix: 8) {
+                            rawBytes.append(byte)
+                            idx = slice.index(after: thirdIdx)
+                            continue
+                        }
+                    }
+                }
+                switch esc {
+                case "n": rawBytes.append(UInt8(ascii: "\n"))
+                case "t": rawBytes.append(UInt8(ascii: "\t"))
+                case "\"": rawBytes.append(UInt8(ascii: "\""))
+                case "\\": rawBytes.append(UInt8(ascii: "\\"))
+                default: rawBytes.append(contentsOf: String(esc).utf8)
+                }
+                idx = slice.index(after: nextIdx)
+                continue
+            }
+            rawBytes.append(contentsOf: String(ch).utf8)
+            idx = slice.index(after: idx)
+        }
+        guard let decoded = String(bytes: rawBytes, encoding: .utf8) else { return nil }
+        let title = decoded.trimmingCharacters(in: .whitespacesAndNewlines)
+        return title.isEmpty ? nil : title
     }
 
     static func codexThreadName(sessionId: String) -> String? {

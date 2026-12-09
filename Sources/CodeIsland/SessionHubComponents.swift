@@ -707,12 +707,22 @@ private struct BatchBannerButton: View {
 /// Compact inline hover action capsule rendered on the right edge of a session card:
 /// archive/unarchive (primary), pin/unpin, and remove single card.
 struct SessionCardHoverActionsView: View {
+    static let fixedHeight: CGFloat = 18
+
+    enum ActionKind: Equatable {
+        case archive
+        case pin
+        case remove
+    }
+
     let isPinned: Bool
     let isArchived: Bool
     let onToggleArchive: () -> Void
     let onTogglePin: () -> Void
     let onRemove: () -> Void
     let l10n: L10n
+
+    @State private var hoveredAction: ActionKind?
 
     init(
         isPinned: Bool,
@@ -730,41 +740,84 @@ struct SessionCardHoverActionsView: View {
         self.l10n = l10n
     }
 
+    static func actionLabels(
+        isPinned: Bool,
+        isArchived: Bool,
+        l10n: L10n = .shared
+    ) -> (archive: String, pin: String, remove: String) {
+        let lang = l10n.effectiveLanguage
+        if lang.hasPrefix("zh-Hant") {
+            return (
+                archive: isArchived ? "取消封存" : "封存隱藏",
+                pin: isPinned ? "取消置頂" : "置頂",
+                remove: "移除"
+            )
+        }
+        if lang.hasPrefix("zh") {
+            return (
+                archive: isArchived ? "取消归档" : "归档隐藏",
+                pin: isPinned ? "取消置顶" : "置顶",
+                remove: "移除"
+            )
+        }
+        return (
+            archive: isArchived ? "Unarchive" : "Archive",
+            pin: isPinned ? "Unpin" : "Pin",
+            remove: "Remove"
+        )
+    }
+
     var body: some View {
-        HStack(spacing: 3) {
+        let labels = Self.actionLabels(isPinned: isPinned, isArchived: isArchived, l10n: l10n)
+        HStack(spacing: 2) {
             HoverCardIconButton(
                 iconName: isArchived ? "tray.and.arrow.up" : "archivebox",
+                label: labels.archive,
                 baseTint: isArchived ? SessionHubPalette.pinAmber : .white.opacity(0.76),
                 hoverTint: isArchived ? SessionHubPalette.pinAmber : SessionHubPalette.unreadAccent,
-                hoverFill: (isArchived ? SessionHubPalette.pinAmber : SessionHubPalette.unreadAccent).opacity(0.18),
-                tooltip: isArchived
-                    ? hubLocalized(l10n, "hub_menu_unarchive", fallback: "Unarchive Session")
-                    : hubLocalized(l10n, "hub_menu_archive", fallback: "Archive Session"),
+                hoverFill: (isArchived ? SessionHubPalette.pinAmber : SessionHubPalette.unreadAccent).opacity(0.20),
+                isExpanded: hoveredAction == .archive,
+                onHoverChanged: { hovered in
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        hoveredAction = hovered ? .archive : (hoveredAction == .archive ? nil : hoveredAction)
+                    }
+                },
                 action: onToggleArchive
             )
 
             HoverCardIconButton(
                 iconName: isPinned ? "pin.slash.fill" : "pin",
+                label: labels.pin,
                 baseTint: isPinned ? SessionHubPalette.pinAmber : .white.opacity(0.72),
                 hoverTint: SessionHubPalette.pinAmber,
-                hoverFill: SessionHubPalette.pinAmber.opacity(0.18),
-                tooltip: isPinned
-                    ? hubLocalized(l10n, "hub_menu_unpin", fallback: "Unpin Session")
-                    : hubLocalized(l10n, "hub_menu_pin", fallback: "Pin Session"),
+                hoverFill: SessionHubPalette.pinAmber.opacity(0.20),
+                isExpanded: hoveredAction == .pin,
+                onHoverChanged: { hovered in
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        hoveredAction = hovered ? .pin : (hoveredAction == .pin ? nil : hoveredAction)
+                    }
+                },
                 action: onTogglePin
             )
 
             HoverCardIconButton(
                 iconName: "xmark",
+                label: labels.remove,
                 baseTint: .white.opacity(0.60),
                 hoverTint: SessionHubPalette.denyRed,
-                hoverFill: SessionHubPalette.denyRed.opacity(0.20),
-                tooltip: hubLocalized(l10n, "hub_menu_remove", fallback: "Remove Session"),
+                hoverFill: SessionHubPalette.denyRed.opacity(0.22),
+                isExpanded: hoveredAction == .remove,
+                onHoverChanged: { hovered in
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        hoveredAction = hovered ? .remove : (hoveredAction == .remove ? nil : hoveredAction)
+                    }
+                },
                 action: onRemove
             )
         }
-        .padding(.horizontal, 3)
-        .frame(height: 22)
+        .padding(.horizontal, 2)
+        .frame(height: Self.fixedHeight)
+        .fixedSize(horizontal: true, vertical: false)
         .background(
             Capsule(style: .continuous)
                 .fill(Color.white.opacity(0.06))
@@ -781,34 +834,42 @@ struct SessionCardHoverActionsView: View {
 
 private struct HoverCardIconButton: View {
     let iconName: String
+    let label: String
     let baseTint: Color
     let hoverTint: Color
     let hoverFill: Color
-    let tooltip: String
+    let isExpanded: Bool
+    let onHoverChanged: (Bool) -> Void
     let action: () -> Void
-
-    @State private var isHovered = false
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: iconName)
-                .font(.system(size: 9.5, weight: .semibold))
-                .foregroundStyle(isHovered ? hoverTint : baseTint)
-                .frame(width: 20, height: 20)
-                .background(
-                    Circle()
-                        .fill(isHovered ? hoverFill : Color.clear)
-                )
-                .contentShape(Circle())
+            HStack(spacing: isExpanded ? 3.5 : 0) {
+                Image(systemName: iconName)
+                    .font(.system(size: 9, weight: .semibold))
+                if isExpanded {
+                    Text(label)
+                        .font(.system(size: 9.5, weight: .medium))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .leading)))
+                }
+            }
+            .foregroundStyle(isExpanded ? hoverTint : baseTint)
+            .padding(.horizontal, isExpanded ? 6 : 0)
+            .frame(minWidth: 18)
+            .frame(height: 16)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(isExpanded ? hoverFill : Color.clear)
+            )
+            .contentShape(Capsule(style: .continuous))
         }
         .buttonStyle(.plain)
         .onHover { hovering in
-            withAnimation(.easeOut(duration: 0.10)) {
-                isHovered = hovering
-            }
+            onHoverChanged(hovering)
         }
-        .help(tooltip)
-        .accessibilityLabel(tooltip)
+        .accessibilityLabel(label)
     }
 }
 

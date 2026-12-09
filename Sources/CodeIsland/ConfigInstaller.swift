@@ -865,14 +865,11 @@ struct ConfigInstaller {
             return []
         case .antigravityNamed:
             // Antigravity hooks.json uses Claude-style PascalCase event names.
-            // We install the three actionable events for status.
-            // PreInvocation/PostInvocation are pass-through with no internal
-            // meaning, so they're omitted. Timeout is in SECONDS (docs default 30).
-            // PreToolUse no longer waits on an island card — the bridge answers
-            // `ask` at once (#339) — and a hook Antigravity has to kill counts
-            // as a denial, so it keeps the documented default rather than a
-            // day-long ceiling nothing should ever reach.
+            // Install PreInvocation alongside tool/Stop events so active thinking
+            // turns appear immediately even before the first tool call and refresh
+            // lastActivity across long retries. PreToolUse answers `ask` at once (#339).
             return [
+                ("PreInvocation", 5, false),
                 ("PreToolUse", 30, false),
                 ("PostToolUse", 5, false),
                 ("Stop", 5, false),
@@ -3334,6 +3331,18 @@ struct ConfigInstaller {
         }
     }
 
+    // Upgrade pre-PreInvocation 3-event Antigravity installs automatically so
+    // thinking turns are reported immediately before the first tool call.
+    static func needsAntigravityPreInvocationUpgrade(_ hooks: [String: Any]) -> Bool {
+        let legacyComplete = ["PreToolUse", "PostToolUse", "Stop"]
+        let hasAllLegacy = legacyComplete.allSatisfy { event in
+            (hooks[event] as? [[String: Any]])?.contains { containsOurHook($0) } == true
+        }
+        let hasPreInvocation = (hooks["PreInvocation"] as? [[String: Any]])?
+            .contains { containsOurHook($0) } == true
+        return hasAllLegacy && !hasPreInvocation
+    }
+
     private static func shouldPreservePartialHooks(for cli: CLIConfig, fm: FileManager) -> Bool {
         // Kimi stores hooks in TOML with its own all-or-nothing detection.
         if cli.format == .kimi { return false }
@@ -3344,7 +3353,10 @@ struct ConfigInstaller {
               let hooks = root[cli.configKey] as? [String: Any] else { return false }
         // A legacy-shaped Antigravity model event is broken, not "intentionally
         // pruned by the user" — it must be rewritten, not preserved. (#297)
-        if cli.format == .antigravityNamed, hasNestedAntigravityModelEvent(hooks) { return false }
+        if cli.format == .antigravityNamed,
+           hasNestedAntigravityModelEvent(hooks) || needsAntigravityPreInvocationUpgrade(hooks) {
+            return false
+        }
         return shouldPreservePartialHooks(hooks: hooks, events: cli.events)
     }
 

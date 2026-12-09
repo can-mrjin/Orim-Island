@@ -330,7 +330,7 @@ extension AppState {
     }
 
     private static func extractHookPromptText(from event: HookEvent) -> String? {
-        let keys = ["prompt", "user_prompt", "userPrompt", "user_message", "message"]
+        let keys = ["prompt", "user_prompt", "userPrompt", "lastUserInput", "user_message", "message"]
         for key in keys {
             if let value = event.rawJSON[key] as? String {
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)

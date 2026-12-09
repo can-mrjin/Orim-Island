@@ -302,6 +302,7 @@ final class NotchSilhouetteStageView: NSView {
     var currentContentMaskPathBounds: CGRect? { contentMaskLayer.path?.boundingBoxOfPath }
     var currentGlassSurfaceFrame: CGRect? { liquidGlassView?.frame ?? vibrancyView.frame }
     var isFlightActive: Bool { activeFlight != nil }
+    var currentFlightBeginTime: CFTimeInterval? { activeFlight?.beginTime }
 
     static func expandedStrokeOpacity(for mode: PanelMaterialMode) -> Float {
         switch mode {
@@ -531,38 +532,60 @@ final class NotchSilhouetteStageView: NSView {
             return
         }
 
-        let heightDelta = target.height - start.height
-        let widthDelta = target.totalWidth - start.totalWidth
-        let isGrowing = heightDelta > 4 || widthDelta > 30
-        let isShrinking = heightDelta < -4 || widthDelta < -30
-        let isMicro = !isGrowing && !isShrinking
-
         let speed = NotchAnimationSpeed.clamped(animationSpeedProvider())
-        let motionKind: NotchSilhouetteMotionKind = isMicro ? .micro : (isGrowing ? .growing : .shrinking)
-        let timing = NotchSilhouetteTiming.profile(for: motionKind, speed: speed)
-        let rawWidthSpring = AnalyticSpring(duration: timing.widthDuration, bounce: timing.widthBounce)
-        let rawHeightSpring = AnalyticSpring(duration: timing.heightDuration, bounce: timing.heightBounce)
-        let sampleDuration = timing.sampleDuration
+        let isGrowing: Bool
+        let flight: ActiveSilhouetteFlight
+        let sampleDuration: TimeInterval
 
-        let maxWidthOvershoot = max(0, min(12, (bounds.width - target.totalWidth) * 0.45))
-        let maxHeightOvershoot = max(0, min(12, bounds.height - target.height))
-        let widthSpring = rawWidthSpring.clamped(
-            travel: abs(widthDelta),
-            maxOvershoot: maxWidthOvershoot
-        )
-        let heightSpring = rawHeightSpring.clamped(
-            travel: abs(heightDelta),
-            maxOvershoot: maxHeightOvershoot
-        )
+        if let existingFlight = activeFlight,
+           !existingFlight.end.expanded,
+           !target.expanded,
+           now < existingFlight.beginTime + existingFlight.totalDuration - 0.02 {
+            // Preserve collapse velocity when collapsed bar metrics (e.g. unread badge removal)
+            // settle a few milliseconds into a click-to-collapse animation.
+            isGrowing = false
+            flight = ActiveSilhouetteFlight(
+                start: existingFlight.start,
+                end: target,
+                beginTime: existingFlight.beginTime,
+                totalDuration: existingFlight.totalDuration,
+                widthSpring: existingFlight.widthSpring,
+                heightSpring: existingFlight.heightSpring
+            )
+            sampleDuration = max(0.04, existingFlight.beginTime + existingFlight.totalDuration - now)
+        } else {
+            let heightDelta = target.height - start.height
+            let widthDelta = target.totalWidth - start.totalWidth
+            isGrowing = heightDelta > 4 || widthDelta > 30
+            let isShrinking = heightDelta < -4 || widthDelta < -30
+            let isMicro = !isGrowing && !isShrinking
 
-        let flight = ActiveSilhouetteFlight(
-            start: start,
-            end: target,
-            beginTime: now,
-            totalDuration: sampleDuration,
-            widthSpring: widthSpring,
-            heightSpring: heightSpring
-        )
+            let motionKind: NotchSilhouetteMotionKind = isMicro ? .micro : (isGrowing ? .growing : .shrinking)
+            let timing = NotchSilhouetteTiming.profile(for: motionKind, speed: speed)
+            let rawWidthSpring = AnalyticSpring(duration: timing.widthDuration, bounce: timing.widthBounce)
+            let rawHeightSpring = AnalyticSpring(duration: timing.heightDuration, bounce: timing.heightBounce)
+            sampleDuration = timing.sampleDuration
+
+            let maxWidthOvershoot = max(0, min(12, (bounds.width - target.totalWidth) * 0.45))
+            let maxHeightOvershoot = max(0, min(12, bounds.height - target.height))
+            let widthSpring = rawWidthSpring.clamped(
+                travel: abs(widthDelta),
+                maxOvershoot: maxWidthOvershoot
+            )
+            let heightSpring = rawHeightSpring.clamped(
+                travel: abs(heightDelta),
+                maxOvershoot: maxHeightOvershoot
+            )
+
+            flight = ActiveSilhouetteFlight(
+                start: start,
+                end: target,
+                beginTime: now,
+                totalDuration: sampleDuration,
+                widthSpring: widthSpring,
+                heightSpring: heightSpring
+            )
+        }
         activeFlight = flight
         lastRenderedBounds = bounds
 

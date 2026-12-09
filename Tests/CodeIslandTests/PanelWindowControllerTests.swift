@@ -143,8 +143,93 @@ final class PanelWindowControllerTests: XCTestCase {
             Bundle.appModule.url(forResource: "OrimIslandLogo", withExtension: "png", subdirectory: "Resources"),
             "Settings and About views depend on OrimIslandLogo.png in Bundle.appModule"
         )
-        XCTAssertNotEqual(AppVersion.current, AppVersion.fallback)
+        let repoPlistURL = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("Resources/Info.plist")
+        let plistVersion = (NSDictionary(contentsOf: repoPlistURL)?["CFBundleShortVersionString"] as? String) ?? ""
+        XCTAssertFalse(plistVersion.isEmpty)
+        XCTAssertEqual(AppVersion.current, plistVersion)
         let icon = SettingsWindowController.bundleAppIcon()
         XCTAssertEqual(icon.size, NSSize(width: 256, height: 256))
+    }
+
+    @MainActor
+    func testMidCollapseWidthUpdatePreservesCollapseFlightBeginTime() {
+        let host = NSView(frame: .zero)
+        let stage = NotchSilhouetteStageView(hostingView: host)
+        stage.animationSpeedProvider = { 1.0 }
+        stage.frame = NSRect(x: 0, y: 0, width: 780, height: 800)
+        stage.layoutSubtreeIfNeeded()
+
+        let expanded = NotchSilhouetteTarget(
+            totalWidth: 640,
+            height: 220,
+            shoulder: 16,
+            bottomRadius: 24,
+            offsetX: 0,
+            expanded: true,
+            usesVibrancy: true,
+            strokeOpacity: 0.16,
+            materialMode: .vibrancy,
+            panelOpacity: 0.78
+        )
+        stage.updateSilhouette(to: expanded, animated: false)
+
+        let collapsedInitial = NotchSilhouetteTarget(
+            totalWidth: 320,
+            height: 34,
+            shoulder: 8,
+            bottomRadius: 13,
+            offsetX: 0,
+            expanded: false,
+            usesVibrancy: false,
+            strokeOpacity: 0,
+            materialMode: .vibrancy,
+            panelOpacity: 0.78
+        )
+        stage.updateSilhouette(to: collapsedInitial, animated: true)
+        let initialBeginTime = stage.currentFlightBeginTime
+        XCTAssertNotNil(initialBeginTime)
+
+        let collapsedSettled = NotchSilhouetteTarget(
+            totalWidth: 296,
+            height: 34,
+            shoulder: 8,
+            bottomRadius: 13,
+            offsetX: 0,
+            expanded: false,
+            usesVibrancy: false,
+            strokeOpacity: 0,
+            materialMode: .vibrancy,
+            panelOpacity: 0.78
+        )
+        stage.updateSilhouette(to: collapsedSettled, animated: true)
+        XCTAssertEqual(stage.currentFlightBeginTime, initialBeginTime)
+    }
+
+    @MainActor
+    func testHoverActionLabelsAndFixedHeight() {
+        XCTAssertEqual(SessionCardHoverActionsView.fixedHeight, 18)
+
+        let originalLanguage = L10n.shared.language
+        defer { L10n.shared.language = originalLanguage }
+
+        L10n.shared.language = "zh"
+        let zhIdle = SessionCardHoverActionsView.actionLabels(isPinned: false, isArchived: false)
+        XCTAssertEqual(zhIdle.archive, "归档隐藏")
+        XCTAssertEqual(zhIdle.pin, "置顶")
+        XCTAssertEqual(zhIdle.remove, "移除")
+
+        let zhActive = SessionCardHoverActionsView.actionLabels(isPinned: true, isArchived: true)
+        XCTAssertEqual(zhActive.archive, "取消归档")
+        XCTAssertEqual(zhActive.pin, "取消置顶")
+
+        L10n.shared.language = "en"
+        let enIdle = SessionCardHoverActionsView.actionLabels(isPinned: false, isArchived: false)
+        XCTAssertEqual(enIdle.archive, "Archive")
+        XCTAssertEqual(enIdle.pin, "Pin")
+        XCTAssertEqual(enIdle.remove, "Remove")
     }
 }

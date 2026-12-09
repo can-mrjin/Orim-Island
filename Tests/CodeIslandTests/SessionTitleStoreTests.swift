@@ -29,4 +29,33 @@ final class SessionTitleStoreTests: XCTestCase {
 
         XCTAssertNil(title)
     }
+
+    func testAntigravityAnnotationTitleDecodesRawUTF8OctalEscapesAndQuotes() throws {
+        let rawUTF8 = #"title:"Project \"Audit\" 对话"  last_user_view_time:{seconds:1796367493}"#
+        XCTAssertEqual(
+            SessionTitleStore.parseAntigravityAnnotationTitle(in: rawUTF8),
+            #"Project "Audit" 对话"#
+        )
+
+        let octalUTF8 = #"title:"\351\241\271\347\233\256\345\257\206\347\240\201\346\237\245\350\257\242"  plan_execute:true"#
+        XCTAssertEqual(
+            SessionTitleStore.parseAntigravityAnnotationTitle(in: octalUTF8),
+            "项目密码查询"
+        )
+
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        let file = dir.appendingPathComponent("conv-123.pbtxt")
+        try #"title:"优化界面显示逻辑"  plan_execute:true"#.write(to: file, atomically: true, encoding: .utf8)
+
+        let resolved = SessionTitleStore.antigravityTitle(
+            sessionId: "conv-123",
+            annotationsDir: dir.path
+        )
+        XCTAssertEqual(resolved?.title, "优化界面显示逻辑")
+        XCTAssertEqual(resolved?.source, .antigravityAnnotation)
+    }
 }

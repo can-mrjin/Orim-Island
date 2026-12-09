@@ -5225,6 +5225,8 @@ private struct SessionIdentityLine: View {
                 Text("·")
                     .font(.system(size: sessionFontSize, weight: .semibold))
                     .foregroundStyle(dividerColor)
+                    .lineLimit(1)
+                    .fixedSize()
 
                 Text(sessionLabel)
                     .font(.system(size: projectFontSize - 0.5, weight: .semibold))
@@ -5236,6 +5238,8 @@ private struct SessionIdentityLine: View {
                 Text("·")
                     .font(.system(size: sessionFontSize, weight: .semibold))
                     .foregroundStyle(dividerColor)
+                    .lineLimit(1)
+                    .fixedSize()
 
                 Text(promptFallback)
                     .font(.system(size: projectFontSize - 0.5, weight: .medium))
@@ -5261,12 +5265,6 @@ private struct ProjectNameLink: View {
             .foregroundStyle(color)
             .lineLimit(1)
             .truncationMode(.tail)
-            .onTapGesture {
-                if isInteractive, let cwd, let folder = HookFolder.openableURL(cwd) {
-                    NSWorkspace.shared.open(folder)
-                }
-            }
-            .help(isInteractive && cwd != nil ? "\(L10n.shared["open_path"]) \(cwd ?? "")" : "")
     }
 }
 
@@ -5690,7 +5688,17 @@ private struct SessionCard: View {
                 l10n: L10n.shared
             )
         }
-        .onHover { h in withAnimation(NotchAnimation.micro) { hovering = h } }
+        .onHover { h in
+            guard appState.surface.isExpanded else { return }
+            hovering = h
+        }
+        .onChange(of: appState.surface.isExpanded) { _, expanded in
+            if !expanded, hovering {
+                var tx = Transaction(animation: nil)
+                tx.disablesAnimations = true
+                withTransaction(tx) { hovering = false }
+            }
+        }
         .onDisappear {
             jumpValidationTask?.cancel()
             jumpValidationTask = nil
@@ -5728,27 +5736,32 @@ private struct SessionCard: View {
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if hovering && !isCompletion {
-                    hoverActionsView
-                        .transition(.opacity)
-                } else {
-                    HStack(spacing: 5) {
-                        if showToolStatus, let tool = session.currentTool, session.status != .idle {
-                            Text(ToolNameDisplay.localizedActivityVerb(tool: tool, status: session.status))
+                Group {
+                    if hovering && !isCompletion {
+                        hoverActionsView
+                            .transition(.opacity)
+                    } else {
+                        HStack(spacing: 5) {
+                            if showToolStatus, let tool = session.currentTool, session.status != .idle {
+                                Text(ToolNameDisplay.localizedActivityVerb(tool: tool, status: session.status))
+                                    .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.56))
+                                    .lineLimit(1)
+                            }
+                            if shouldShowTerminalBadge {
+                                TerminalBadge(session: session)
+                            }
+                            Text(timeAgo(session.lastActivity))
                                 .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
-                                .foregroundStyle(.white.opacity(0.56))
-                                .lineLimit(1)
+                                .foregroundStyle(.white.opacity(0.42))
+                                .fixedSize()
                         }
-                        if shouldShowTerminalBadge {
-                            TerminalBadge(session: session)
-                        }
-                        Text(timeAgo(session.lastActivity))
-                            .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
-                            .foregroundStyle(.white.opacity(0.42))
-                            .fixedSize()
                     }
                 }
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(2)
             }
+            .frame(height: max(SessionCardHoverActionsView.fixedHeight, ceil(fontSize + 7)))
             if needsAttention {
                 if session.status == .waitingApproval, let idx = approvalQueueIndex {
                     approvalBlock(queueIndex: idx)
@@ -6026,7 +6039,10 @@ private struct SessionCard: View {
                     SessionTag(timeAgo(session.lastActivity), color: .white.opacity(0.45))
                 }
             }
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(2)
         }
+        .frame(height: max(SessionCardHoverActionsView.fixedHeight, ceil(fontSize + 8)))
     }
 
     /// Idle cards inside the full list (not the dedicated completion popup) stay
@@ -6440,9 +6456,13 @@ private struct SessionCard: View {
 
     private func handleSessionClick() {
         appState.markSessionRead(sessionId)
-        // Never suppress hover after clicking a session card: moving the pointer
-        // right back up to the notch should immediately arm a fresh dwell expand.
-        appState.suppressHoverUntilPointerLeaves = false
+
+        if NSEvent.modifierFlags.contains(.command),
+           let cwd = session.cwd,
+           let folder = HookFolder.openableURL(cwd) {
+            NSWorkspace.shared.open(folder)
+            return
+        }
 
         // Collapse immediately on click so the 120 Hz GPU collapse animation is
         // committed to WindowServer before macOS switches app focus / Spaces.
@@ -6459,6 +6479,10 @@ private struct SessionCard: View {
                 break
             }
         }
+
+        // Suppress hover while the pointer remains inside the collapsed pill rect right
+        // after clicking a top card; evaluatePointerHover clears it once the pointer leaves.
+        appState.suppressHoverUntilPointerLeaves = collapsedForJump
 
         let targetSession = session
         let targetSessionId = sessionId
