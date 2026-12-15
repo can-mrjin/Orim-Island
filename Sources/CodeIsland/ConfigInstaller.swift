@@ -865,15 +865,11 @@ struct ConfigInstaller {
             return []
         case .antigravityNamed:
             // Antigravity hooks.json uses Claude-style PascalCase event names.
-            // We install the three actionable events for status.
-            // PreInvocation/PostInvocation are pass-through with no internal
-            // meaning, so they're omitted. Timeout is in SECONDS (docs default 30).
-            // PreToolUse no longer waits on an island card — the bridge answers
-            // `ask` at once (#339) — and a hook Antigravity has to kill counts
-            // as a denial, so it keeps the documented default rather than a
-            // day-long ceiling nothing should ever reach.
+            // Install PreInvocation alongside PostToolUse/Stop to observe active
+            // thinking and tool turns without gating PreToolUse (where returning
+            // `ask` triggers native confirmation prompts on every tool call).
             return [
-                ("PreToolUse", 30, false),
+                ("PreInvocation", 5, false),
                 ("PostToolUse", 5, false),
                 ("Stop", 5, false),
             ]
@@ -1827,12 +1823,10 @@ struct ConfigInstaller {
 
         let root = parseJSONFile(at: cli.fullPath, fm: fm) ?? [:]
         var hooks = root[cli.configKey] as? [String: Any] ?? [:]
-        if cli.source == "traecli-next" || cli.format == .traeIDE {
-            // Clean up CodeIsland-managed entries written with the old
-            // Cursor-style event names (beforeReadFile, stop, …): Trae CLI Next
-            // rejects them, and TraeCode never fires them. The loop below only
-            // replaces entries under the current event names, so without this
-            // an upgraded install would keep the dead keys forever.
+        if cli.source == "traecli-next" || cli.format == .traeIDE || cli.format == .antigravityNamed {
+            // Clean up CodeIsland-managed entries from obsolete event keys
+            // (e.g. legacy Antigravity PreToolUse entries, or Cursor-style Trae keys)
+            // while preserving unrelated user hooks.
             hooks = removeManagedHookEntries(from: hooks)
         }
         // Quote the path in case home directory contains spaces or special characters
@@ -3302,7 +3296,10 @@ struct ConfigInstaller {
         // Pre-#297 installs wrapped Antigravity's model events in a `hooks` array,
         // a shape Antigravity silently ignores. Report those as not-installed so
         // verifyAndRepair rewrites them into the flat handler form.
-        if cli.format == .antigravityNamed, hasNestedAntigravityModelEvent(hooks) { return false }
+        if cli.format == .antigravityNamed,
+           hasNestedAntigravityModelEvent(hooks) || hasManagedAntigravityPreToolUse(hooks) {
+            return false
+        }
         return true
     }
 
@@ -3321,6 +3318,11 @@ struct ConfigInstaller {
         return false
     }
 
+    static func hasManagedAntigravityPreToolUse(_ hooks: [String: Any]) -> Bool {
+        guard let entries = hooks["PreToolUse"] as? [[String: Any]] else { return false }
+        return entries.contains { containsOurHook($0) }
+    }
+
     /// #182: tell apart a user who intentionally kept only some hook events
     /// from a config that was never installed, fully wiped, or corrupted.
     /// Returns true when at least one of our hook entries is present and
@@ -3334,6 +3336,18 @@ struct ConfigInstaller {
         }
     }
 
+    // Upgrade pre-PreInvocation Antigravity installs automatically so
+    // thinking turns are reported immediately before the first tool call.
+    static func needsAntigravityPreInvocationUpgrade(_ hooks: [String: Any]) -> Bool {
+        let legacyComplete = ["PostToolUse", "Stop"]
+        let hasAllLegacy = legacyComplete.allSatisfy { event in
+            (hooks[event] as? [[String: Any]])?.contains { containsOurHook($0) } == true
+        }
+        let hasPreInvocation = (hooks["PreInvocation"] as? [[String: Any]])?
+            .contains { containsOurHook($0) } == true
+        return hasAllLegacy && !hasPreInvocation
+    }
+
     private static func shouldPreservePartialHooks(for cli: CLIConfig, fm: FileManager) -> Bool {
         // Kimi stores hooks in TOML with its own all-or-nothing detection.
         if cli.format == .kimi { return false }
@@ -3344,7 +3358,12 @@ struct ConfigInstaller {
               let hooks = root[cli.configKey] as? [String: Any] else { return false }
         // A legacy-shaped Antigravity model event is broken, not "intentionally
         // pruned by the user" — it must be rewritten, not preserved. (#297)
-        if cli.format == .antigravityNamed, hasNestedAntigravityModelEvent(hooks) { return false }
+        if cli.format == .antigravityNamed,
+           hasNestedAntigravityModelEvent(hooks)
+            || hasManagedAntigravityPreToolUse(hooks)
+            || needsAntigravityPreInvocationUpgrade(hooks) {
+            return false
+        }
         return shouldPreservePartialHooks(hooks: hooks, events: cli.events)
     }
 

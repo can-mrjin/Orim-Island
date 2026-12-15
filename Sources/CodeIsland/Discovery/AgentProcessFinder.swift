@@ -69,7 +69,7 @@ enum AgentProcessFinder {
         // the fork, but the check is per-source so a "google-antigravity" session
         // (whose host genuinely IS Antigravity.app) never collides with the fork's
         // "antigravity" CLI sessions (#215).
-        case "google-antigravity": return path.contains("/antigravity.app/contents/")
+        case "google-antigravity": return path.contains("/antigravity.app/contents/") || path.contains("/antigravity ide.app/contents/")
         case "workbuddy":   return path.contains("/workbuddy.app/contents/")
         case "hermes":      return path.contains("/hermes.app/contents/")
         // Claude Code Desktop (#211): local Code-tab sessions live inside Claude.app.

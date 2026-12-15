@@ -62,47 +62,26 @@ struct AppearancePage: View {
 
     private var panelMaterialModeBinding: Binding<PanelMaterialMode> {
         Binding(
-            get: { PanelMaterialMode(storedValue: panelMaterialModeRaw) },
+            get: {
+                let parsed = PanelMaterialMode(storedValue: panelMaterialModeRaw)
+                return parsed == .liquidGlass ? .vibrancy : parsed
+            },
             set: { newMode in
-                panelMaterialModeRaw = newMode.rawValue
-                if newMode.isGlassSurface {
-                    preferredGlassMaterialRaw = newMode.rawValue
+                let resolved: PanelMaterialMode = newMode.isGlassSurface ? .vibrancy : .pureBlack
+                panelMaterialModeRaw = resolved.rawValue
+                if resolved.isGlassSurface {
+                    preferredGlassMaterialRaw = resolved.rawValue
                 }
             }
         )
-    }
-
-    private var preferredGlassMode: PanelMaterialMode {
-        let parsed = PanelMaterialMode(storedValue: preferredGlassMaterialRaw)
-        return parsed.isGlassSurface ? parsed : .liquidGlass
     }
 
     private var glassEnabledBinding: Binding<Bool> {
         Binding(
             get: { PanelMaterialMode(storedValue: panelMaterialModeRaw).isGlassSurface },
             set: { enabled in
-                if enabled {
-                    panelMaterialModeRaw = preferredGlassMode.rawValue
-                } else {
-                    let current = PanelMaterialMode(storedValue: panelMaterialModeRaw)
-                    if current.isGlassSurface {
-                        preferredGlassMaterialRaw = current.rawValue
-                    }
-                    panelMaterialModeRaw = PanelMaterialMode.pureBlack.rawValue
-                }
-            }
-        )
-    }
-
-    private var glassStyleBinding: Binding<PanelMaterialMode> {
-        Binding(
-            get: {
-                let current = PanelMaterialMode(storedValue: panelMaterialModeRaw)
-                return current.isGlassSurface ? current : preferredGlassMode
-            },
-            set: { newStyle in
-                let resolved: PanelMaterialMode = newStyle.isGlassSurface ? newStyle : .liquidGlass
-                preferredGlassMaterialRaw = resolved.rawValue
+                let resolved: PanelMaterialMode = enabled ? .vibrancy : .pureBlack
+                preferredGlassMaterialRaw = PanelMaterialMode.vibrancy.rawValue
                 panelMaterialModeRaw = resolved.rawValue
             }
         )
@@ -157,15 +136,6 @@ struct AppearancePage: View {
 
                 if glassEnabledBinding.wrappedValue {
                     FlowSettingsDivider()
-                    FlowSettingsSegmentedRow(
-                        title: l10n["panel_glass_style"],
-                        selection: glassStyleBinding
-                    ) {
-                        Text(l10n["panel_glass_style_liquid"]).tag(PanelMaterialMode.liquidGlass)
-                        Text(l10n["panel_glass_style_vibrancy"]).tag(PanelMaterialMode.vibrancy)
-                    }
-
-                    FlowSettingsDivider()
                     FlowSettingsSliderRow(
                         title: l10n["panel_opacity"],
                         subtitle: l10n["panel_opacity_desc"],
@@ -175,7 +145,8 @@ struct AppearancePage: View {
                             set: { panelOpacity = PanelOpacity.clamped($0) }
                         ),
                         range: PanelOpacity.minimum...PanelOpacity.maximum,
-                        step: PanelOpacity.step
+                        step: PanelOpacity.step,
+                        tickCount: 4
                     )
                 }
 

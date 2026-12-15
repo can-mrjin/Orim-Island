@@ -31,7 +31,7 @@ enum PanelMaterialMode: String, CaseIterable {
 enum PanelOpacity {
     static let minimum: Double = 0.25
     static let maximum: Double = 1.0
-    static let step: Double = 0.05
+    static let step: Double = 0.01
 
     static func clamped(_ value: Double) -> Double {
         guard value.isFinite else { return SettingsDefaults.panelOpacity }

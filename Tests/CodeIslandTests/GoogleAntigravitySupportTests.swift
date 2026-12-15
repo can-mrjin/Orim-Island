@@ -69,7 +69,7 @@ final class GoogleAntigravitySupportTests: XCTestCase {
 
     func testAntigravityDefaultEventsAreClaudeStylePascalCase() {
         let names = ConfigInstaller.defaultEvents(for: .antigravityNamed).map { $0.0 }
-        XCTAssertEqual(names, ["PreToolUse", "PostToolUse", "Stop"])
+        XCTAssertEqual(names, ["PreInvocation", "PostToolUse", "Stop"])
     }
 
     // MARK: - Named-config writer (~/.gemini/config/hooks.json shape)
@@ -104,7 +104,8 @@ final class GoogleAntigravitySupportTests: XCTestCase {
         // (Stop / Pre|PostInvocation) are a DIRECT handler list. Antigravity
         // silently ignores a model event wrapped in `hooks`, which is how every
         // session ended up stuck on "thinking" — Stop never fired (#297).
-        for event in ["PreToolUse", "PostToolUse"] {
+        XCTAssertNil(wrapper["PreToolUse"], "Antigravity must not install PreToolUse")
+        for event in ["PostToolUse"] {
             let entries = try XCTUnwrap(wrapper[event] as? [[String: Any]], "missing event \(event)")
             let entry = try XCTUnwrap(entries.first)
             XCTAssertEqual(entry["matcher"] as? String, "*")
@@ -118,15 +119,31 @@ final class GoogleAntigravitySupportTests: XCTestCase {
             XCTAssertTrue(command.contains("--event \(event)"))
         }
 
-        let stopEntries = try XCTUnwrap(wrapper["Stop"] as? [[String: Any]], "missing event Stop")
-        let stopEntry = try XCTUnwrap(stopEntries.first)
-        XCTAssertNil(stopEntry["hooks"], "Stop takes a direct handler, not a hooks array")
-        XCTAssertNil(stopEntry["matcher"], "Stop ignores matcher; we must not emit one")
-        XCTAssertEqual(stopEntry["type"] as? String, "command")
-        XCTAssertNotNil(stopEntry["timeout"])
-        let stopCommand = try XCTUnwrap(stopEntry["command"] as? String)
-        XCTAssertTrue(stopCommand.contains("codeisland-bridge --source google-antigravity"))
-        XCTAssertTrue(stopCommand.contains("--event Stop"))
+        for modelEvent in ["PreInvocation", "Stop"] {
+            let entries = try XCTUnwrap(wrapper[modelEvent] as? [[String: Any]], "missing event \(modelEvent)")
+            let entry = try XCTUnwrap(entries.first)
+            XCTAssertNil(entry["hooks"], "\(modelEvent) takes a direct handler, not a hooks array")
+            XCTAssertNil(entry["matcher"], "\(modelEvent) ignores matcher; we must not emit one")
+            XCTAssertEqual(entry["type"] as? String, "command")
+            XCTAssertNotNil(entry["timeout"])
+            let command = try XCTUnwrap(entry["command"] as? String)
+            XCTAssertTrue(command.contains("codeisland-bridge --source google-antigravity"))
+            XCTAssertTrue(command.contains("--event \(modelEvent)"))
+        }
+    }
+
+    func testLegacyThreeEventAntigravityInstallTriggersPreInvocationUpgrade() throws {
+        let cmd = "\(NSHomeDirectory())/.codeisland/codeisland-bridge --source google-antigravity"
+        let legacyThreeEvent: [String: Any] = [
+            "PreToolUse": [["matcher": "*", "hooks": [["type": "command", "command": "\(cmd) --event PreToolUse", "timeout": 30]]]],
+            "PostToolUse": [["matcher": "*", "hooks": [["type": "command", "command": "\(cmd) --event PostToolUse", "timeout": 5]]]],
+            "Stop": [["type": "command", "command": "\(cmd) --event Stop", "timeout": 5]],
+        ]
+        XCTAssertTrue(ConfigInstaller.needsAntigravityPreInvocationUpgrade(legacyThreeEvent))
+
+        var upgraded = legacyThreeEvent
+        upgraded["PreInvocation"] = [["type": "command", "command": "\(cmd) --event PreInvocation", "timeout": 5]]
+        XCTAssertFalse(ConfigInstaller.needsAntigravityPreInvocationUpgrade(upgraded))
     }
 
     /// A config written before #297 (Stop wrapped in a `hooks` array) must read
@@ -234,14 +251,64 @@ final class GoogleAntigravitySupportTests: XCTestCase {
         XCTAssertTrue(appState.permissionQueue.isEmpty)
     }
 
-    /// The hook no longer waits on the island, and a PreToolUse hook Antigravity
-    /// has to kill counts as a denial — no day-long ceiling.
-    func testAntigravityPreToolUseTimeoutIsNotABlockingCeiling() throws {
-        let preToolUse = try XCTUnwrap(
-            ConfigInstaller.defaultEvents(for: .antigravityNamed).first { $0.0 == "PreToolUse" }
+    func testAntigravityInstallerStripsLegacyPreToolUseOnUpgrade() throws {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let configPath = tempDir.appendingPathComponent("hooks.json").path
+        let cmd = "\(NSHomeDirectory())/.codeisland/codeisland-bridge --source google-antigravity"
+        let userPreToolEntry: [String: Any] = [
+            "matcher": "run_command",
+            "hooks": [["type": "command", "command": "./my-custom-guard.sh"]],
+        ]
+        let existingRoot: [String: Any] = [
+            "codeisland": [
+                "PreToolUse": [
+                    ["matcher": "*", "hooks": [["type": "command", "command": "\(cmd) --event PreToolUse", "timeout": 30]]],
+                    userPreToolEntry,
+                ],
+                "PostToolUse": [
+                    ["matcher": "*", "hooks": [["type": "command", "command": "\(cmd) --event PostToolUse", "timeout": 5]]],
+                ],
+                "Stop": [
+                    ["type": "command", "command": "\(cmd) --event Stop", "timeout": 5],
+                ],
+            ],
+            "custom-hook": [
+                "Stop": [["type": "command", "command": "./custom-stop.sh"]],
+            ],
+        ]
+        let initialData = try JSONSerialization.data(withJSONObject: existingRoot, options: [.prettyPrinted, .sortedKeys])
+        try initialData.write(to: URL(fileURLWithPath: configPath))
+
+        let initialHooks = try XCTUnwrap(existingRoot["codeisland"] as? [String: Any])
+        XCTAssertTrue(ConfigInstaller.hasManagedAntigravityPreToolUse(initialHooks))
+
+        let cli = CLIConfig(
+            name: "Google Antigravity",
+            source: "google-antigravity",
+            configPath: configPath,
+            configKey: "codeisland",
+            format: .antigravityNamed,
+            events: ConfigInstaller.defaultEvents(for: .antigravityNamed)
         )
-        XCTAssertLessThanOrEqual(preToolUse.1, 30)
-        XCTAssertGreaterThanOrEqual(preToolUse.1, 10, "must outlast the bridge's own ~9s self-deadline")
+        XCTAssertTrue(ConfigInstaller.installExternalHooks(cli: cli, fm: fm))
+
+        let updatedData = try XCTUnwrap(fm.contents(atPath: configPath))
+        let updatedRoot = try XCTUnwrap(JSONSerialization.jsonObject(with: updatedData) as? [String: Any])
+        XCTAssertNotNil(updatedRoot["custom-hook"], "Unrelated top-level hooks must be preserved")
+
+        let wrapper = try XCTUnwrap(updatedRoot["codeisland"] as? [String: Any])
+        XCTAssertFalse(ConfigInstaller.hasManagedAntigravityPreToolUse(wrapper))
+        XCTAssertNotNil(wrapper["PreInvocation"])
+        XCTAssertNotNil(wrapper["PostToolUse"])
+        XCTAssertNotNil(wrapper["Stop"])
+
+        let remainingPreTool = try XCTUnwrap(wrapper["PreToolUse"] as? [[String: Any]])
+        XCTAssertEqual(remainingPreTool.count, 1)
+        XCTAssertEqual(remainingPreTool.first?["matcher"] as? String, "run_command")
     }
 
     // MARK: - Bridge stdout (the real binary, never the user's live socket)
@@ -368,6 +435,15 @@ final class GoogleAntigravitySupportTests: XCTestCase {
         XCTAssertEqual(ids, ["child-uuid-1", "parent-uuid-0"])
     }
 
+    func testPrioritizedAntigravityCollapsedGroupNamesPutsPreferredFirstAndKeepsAutomationGroups() {
+        let groups = ["Projects", "项目", "job", "pipeline_v2", "大厂简历", "JOB"]
+        let ordered = TerminalActivator.prioritizedAntigravityCollapsedGroupNames(
+            groups,
+            preferredProjectName: "大厂简历"
+        )
+        XCTAssertEqual(ordered, ["大厂简历", "job", "pipeline_v2"])
+    }
+
     @MainActor
     func testUtilityHelperSessionDetection() {
         var commitGen = SessionSnapshot()
@@ -382,6 +458,168 @@ final class GoogleAntigravitySupportTests: XCTestCase {
         normalChat.source = "google-antigravity"
         normalChat.lastUserPrompt = "帮我写一个 commit message 顺便跑一下测试"
         XCTAssertFalse(AppState.isUtilityHelperSession(normalChat))
+    }
+
+    func testAntigravitySidebarToggleActionNeverTogglesAlreadyOpenSidebar() {
+        XCTAssertEqual(
+            TerminalActivator.antigravitySidebarToggleAction(isExpanded: true),
+            .waitForHydration
+        )
+        XCTAssertEqual(
+            TerminalActivator.antigravitySidebarToggleAction(isExpanded: false),
+            .expandThenRestore
+        )
+        XCTAssertEqual(
+            TerminalActivator.antigravitySidebarToggleAction(isExpanded: nil),
+            .skip
+        )
+    }
+
+    @MainActor
+    func testAntigravityPreInvocationSetsProcessingCapturesMetadataAndSkipsSharedDaemonPid() throws {
+        let state = AppState()
+        let event = try makeAgyEvent([
+            "hook_event_name": "PreInvocation",
+            "_source": "google-antigravity",
+            "session_id": "agy-conv-pre",
+            "_term_bundle": "com.google.antigravity",
+            "_ppid": 999_999,
+            "invocationNum": 1,
+            "lastUserInput": "项目密码查询",
+            "modelName": "gemini-4-carbon-medium",
+            "cwd": "/tmp/agy-project",
+        ])
+
+        state.handleEvent(event)
+
+        let session = try XCTUnwrap(state.sessions["agy-conv-pre"])
+        XCTAssertEqual(session.status, .processing)
+        XCTAssertEqual(session.lastUserPrompt, "项目密码查询")
+        XCTAssertEqual(session.model, "gemini-4-carbon-medium")
+        XCTAssertTrue(AppState.usesNativeAppHostLifecycle(session: session))
+        XCTAssertNil(session.cliPid, "Antigravity Desktop must not bind shared language_server pid")
+
+        var cliSession = SessionSnapshot()
+        cliSession.source = "google-antigravity"
+        cliSession.termBundleId = "com.googlecode.iterm2"
+        XCTAssertFalse(AppState.usesNativeAppHostLifecycle(session: cliSession))
+
+        let autoModelEvent = try makeAgyEvent([
+            "hook_event_name": "PreInvocation",
+            "_source": "google-antigravity",
+            "session_id": "agy-conv-pre",
+            "_term_bundle": "com.google.antigravity",
+            "modelName": "auto",
+        ])
+        state.handleEvent(autoModelEvent)
+        XCTAssertEqual(state.sessions["agy-conv-pre"]?.model, "gemini-4-carbon-medium")
+    }
+
+    @MainActor
+    func testEffectiveUnmonitoredActivityDateUsesTranscriptMtimeAfterSilenceThreshold() throws {
+        let fm = FileManager.default
+        let tempDir = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try fm.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: tempDir) }
+
+        let transcript = tempDir.appendingPathComponent("transcript_full.jsonl")
+        try Data("{}".utf8).write(to: transcript)
+        let now = Date()
+        let recentMtime = now.addingTimeInterval(-30)
+        try fm.setAttributes([.modificationDate: recentMtime], ofItemAtPath: transcript.path)
+
+        var session = SessionSnapshot()
+        session.source = "google-antigravity"
+        session.transcriptPath = transcript.path
+        session.lastActivity = now.addingTimeInterval(-320)
+
+        let effective = AppState.effectiveUnmonitoredActivityDate(for: session, now: now, fileManager: fm)
+        XCTAssertEqual(effective.timeIntervalSince1970, recentMtime.timeIntervalSince1970, accuracy: 0.5)
+    }
+
+    @MainActor
+    func testAntigravityIdeUsesIDEWindowActivationAndNativeLifecycle() {
+        var hubSession = SessionSnapshot()
+        hubSession.source = "google-antigravity"
+        hubSession.termBundleId = "com.google.antigravity"
+        XCTAssertTrue(TerminalActivator.shouldUseAntigravityHubActivation(session: hubSession))
+
+        var legacyHubSession = SessionSnapshot()
+        legacyHubSession.source = "google-antigravity"
+        legacyHubSession.termBundleId = nil
+        XCTAssertTrue(TerminalActivator.shouldUseAntigravityHubActivation(session: legacyHubSession))
+
+        var ideSession = SessionSnapshot()
+        ideSession.source = "google-antigravity"
+        ideSession.termBundleId = "com.google.antigravity-ide"
+        XCTAssertFalse(TerminalActivator.shouldUseAntigravityHubActivation(session: ideSession))
+        XCTAssertTrue(ideSession.isNativeAppMode)
+        XCTAssertFalse(ideSession.isIDETerminal)
+        XCTAssertEqual(ideSession.sourceLabel, "Antigravity IDE")
+        XCTAssertTrue(AppState.usesNativeAppHostLifecycle(session: ideSession))
+
+        var cliSession = SessionSnapshot()
+        cliSession.source = "google-antigravity"
+        cliSession.termBundleId = "com.mitchellh.ghostty"
+        XCTAssertFalse(TerminalActivator.shouldUseAntigravityHubActivation(session: cliSession))
+    }
+
+    @MainActor
+    func testAntigravityStopWithFullyIdleFalseKeepsRunningWithoutCompletion() throws {
+        let appState = AppState()
+        let sid = "agy-bg-task"
+
+        appState.handleEvent(try makeAgyEvent([
+            "hook_event_name": "PreInvocation",
+            "_source": "google-antigravity",
+            "session_id": sid,
+            "invocationNum": 1,
+            "lastUserInput": "Run background build",
+        ]))
+        XCTAssertEqual(appState.sessions[sid]?.status, .processing)
+
+        // Model yields while a background task is still running -> stay running, no unread/completion.
+        appState.handleEvent(try makeAgyEvent([
+            "hook_event_name": "Stop",
+            "_source": "google-antigravity",
+            "session_id": sid,
+            "fullyIdle": false,
+            "terminationReason": "NO_TOOL_CALL",
+        ]))
+        XCTAssertEqual(appState.sessions[sid]?.status, .running)
+        XCTAssertEqual(appState.sessions[sid]?.currentTool, "BackgroundTask")
+        XCTAssertFalse(appState.isSessionUnread(sid))
+
+        // Final Stop with fullyIdle: true -> transitions to idle and marks unread completion.
+        appState.handleEvent(try makeAgyEvent([
+            "hook_event_name": "Stop",
+            "_source": "google-antigravity",
+            "session_id": sid,
+            "fullyIdle": true,
+            "terminationReason": "NO_TOOL_CALL",
+            "last_assistant_message": "Build complete",
+        ]))
+        XCTAssertEqual(appState.sessions[sid]?.status, .idle)
+        XCTAssertNil(appState.sessions[sid]?.currentTool)
+        XCTAssertTrue(appState.isSessionUnread(sid))
+
+        // User-canceled turn with fullyIdle: false must still settle as idle + interrupted.
+        let sidCanceled = "agy-bg-canceled"
+        appState.handleEvent(try makeAgyEvent([
+            "hook_event_name": "PreInvocation",
+            "_source": "google-antigravity",
+            "session_id": sidCanceled,
+            "invocationNum": 1,
+        ]))
+        appState.handleEvent(try makeAgyEvent([
+            "hook_event_name": "Stop",
+            "_source": "google-antigravity",
+            "session_id": sidCanceled,
+            "fullyIdle": false,
+            "terminationReason": "USER_CANCELED",
+        ]))
+        XCTAssertEqual(appState.sessions[sidCanceled]?.status, .idle)
+        XCTAssertTrue(appState.sessions[sidCanceled]?.interrupted == true)
     }
 
     // MARK: - Helpers

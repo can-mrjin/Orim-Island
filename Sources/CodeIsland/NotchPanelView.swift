@@ -416,6 +416,7 @@ struct NotchPanelView: View {
     /// PanelWindowController's pointer dwell monitor always knows the exact
     /// collapsed hit area on screen.
     private var collapsedTotalWidth: CGFloat {
+        if isAutoHiddenAtNotch { return hasNotch ? notchW : 160 }
         let nw = effectiveNotchW
         if showIdleIndicator { return (idleHovered ? nw + compactWingWidth * 2 + 80 : nw + compactWingWidth * 2) + 16 }
         if !isActive { return (hasNotch ? nw - 20 : nw) + 16 }
@@ -440,7 +441,7 @@ struct NotchPanelView: View {
             height: h,
             shoulder: silhouetteShoulder,
             bottomRadius: silhouetteBottomRadius,
-            offsetX: quotaReserve.shift,
+            offsetX: (isAutoHiddenAtNotch && !shouldShowExpanded) ? 0 : quotaReserve.shift,
             expanded: shouldShowExpanded,
             usesVibrancy: panelMaterialMode.isGlassSurface,
             strokeOpacity: stroke,
@@ -619,15 +620,11 @@ struct NotchPanelView: View {
                                             CompactRightWing(appState: appState, expanded: true, hasNotch: hasNotch)
                                         }
                                         .frame(width: expandedPanelWidth, height: notchHeight)
-                                        .scaleEffect(shouldShowExpanded || reduceMotion ? 1.0 : 0.96, anchor: .top)
                                         .opacity(shouldShowExpanded ? 1 : 0)
                                         .animation(
-                                            reduceMotion
+                                            reduceMotion || shouldShowExpanded
                                                 ? nil
-                                                : (shouldShowExpanded
-                                                    ? .easeOut(duration: NotchAnimationSpeed.response(base: 0.16, speed: notchAnimationSpeed))
-                                                        .delay(NotchAnimationSpeed.response(base: 0.06, speed: notchAnimationSpeed))
-                                                    : .easeIn(duration: NotchAnimationSpeed.response(base: 0.06, speed: notchAnimationSpeed))),
+                                                : .easeIn(duration: NotchAnimationSpeed.response(base: 0.06, speed: notchAnimationSpeed)),
                                             value: shouldShowExpanded
                                         )
                                         .allowsHitTesting(shouldShowExpanded)
@@ -825,15 +822,11 @@ struct NotchPanelView: View {
                     // (not the outer silhouette anchor, which starts at an estimate and clamps
                     // to windowHeight — subtracting reply height from that estimate went negative).
                     .recordsCompletionCardChrome(in: cardSpace)
-                    .scaleEffect(shouldShowExpanded || reduceMotion ? 1.0 : 0.95, anchor: .top)
                     .opacity(shouldShowExpanded ? 1 : 0)
                     .animation(
-                        reduceMotion
+                        reduceMotion || shouldShowExpanded
                             ? nil
-                            : (shouldShowExpanded
-                                ? .easeOut(duration: NotchAnimationSpeed.response(base: 0.18, speed: notchAnimationSpeed))
-                                    .delay(NotchAnimationSpeed.response(base: 0.07, speed: notchAnimationSpeed))
-                                : .easeIn(duration: NotchAnimationSpeed.response(base: 0.07, speed: notchAnimationSpeed))),
+                            : .easeIn(duration: NotchAnimationSpeed.response(base: 0.07, speed: notchAnimationSpeed)),
                         value: shouldShowExpanded
                     )
                     .allowsHitTesting(shouldShowExpanded)
@@ -892,7 +885,6 @@ struct NotchPanelView: View {
                     syncIslandMetricsToAppState(animated: true)
                     let work = DispatchWorkItem {
                         keepExpandedMounted = false
-                        expandedContentHeight = 0
                     }
                     collapseUnmountWork = work
                     // Unmount strictly AFTER the scaled GPU collapse animation finishes
@@ -4323,6 +4315,7 @@ private struct SessionListView: View {
                             compactProjectWidth: compactColumns.project,
                             compactStatusWidth: compactColumns.status,
                             markedForRemoval: marked,
+                            isKeyboardSelected: onlySessionId == nil && appState.keyboardSelectedSessionId == sessionId,
                             shortcutIndex: onlySessionId == nil ? shortcutMap[sessionId] : nil,
                             forkBranchCount: row.descendantBranchCount,
                             isForkBranchesCollapsed: row.isCollapsed,
@@ -4402,6 +4395,9 @@ private struct SessionListView: View {
         .onChange(of: flatVisibleIds) { _, newIds in
             if onlySessionId == nil {
                 appState.lastVisibleHubSessionIds = newIds
+                if let sel = appState.keyboardSelectedSessionId, !newIds.contains(sel) {
+                    appState.keyboardSelectedSessionId = newIds.first
+                }
             }
         }
         // Cards needing you sort to the top — but not while the pointer is on
@@ -4430,7 +4426,11 @@ private struct SessionListView: View {
 
         VStack(spacing: 0) {
             if needsScroll {
-                ThinScrollView(maxHeight: scrollMaxHeight) {
+                ThinScrollView(
+                    maxHeight: scrollMaxHeight,
+                    selectedIndex: appState.keyboardSelectedSessionId.flatMap { flatVisibleIds.firstIndex(of: $0) },
+                    totalCount: flatVisibleIds.count
+                ) {
                     content
                 }
                 .frame(height: contentHeight > 1 ? min(contentHeight, scrollMaxHeight) : scrollMaxHeight)
@@ -5079,12 +5079,15 @@ private struct UsageSparkline: View {
 /// Thin overlay scrollbar via NSScrollView — ignores system "show scrollbar" preference.
 private struct ThinScrollView<Content: View>: NSViewRepresentable {
     let maxHeight: CGFloat
+    var selectedIndex: Int? = nil
+    var totalCount: Int = 0
     @ViewBuilder let content: Content
 
     /// The height cap, kept so it can follow `maxHeight` (the session list
     /// gives up room to the remove-idle banner while it is up).
     final class Coordinator {
         var maxHeightConstraint: NSLayoutConstraint?
+        var lastScrolledIndex: Int?
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -5144,6 +5147,26 @@ private struct ThinScrollView<Content: View>: NSViewRepresentable {
         }
         scrollView.scrollerStyle = .overlay
         scrollView.verticalScroller?.controlSize = .mini
+
+        if selectedIndex != context.coordinator.lastScrolledIndex {
+            context.coordinator.lastScrolledIndex = selectedIndex
+            if let idx = selectedIndex, totalCount > 0 {
+                let count = totalCount
+                DispatchQueue.main.async {
+                    guard let docView = scrollView.documentView else { return }
+                    let docBounds = docView.bounds
+                    guard docBounds.height > 1 else { return }
+                    let rowH = docBounds.height / CGFloat(count)
+                    let targetRect = NSRect(
+                        x: 0,
+                        y: CGFloat(idx) * rowH,
+                        width: docBounds.width,
+                        height: rowH
+                    )
+                    docView.scrollToVisible(targetRect)
+                }
+            }
+        }
     }
 }
 
@@ -5225,6 +5248,8 @@ private struct SessionIdentityLine: View {
                 Text("·")
                     .font(.system(size: sessionFontSize, weight: .semibold))
                     .foregroundStyle(dividerColor)
+                    .lineLimit(1)
+                    .fixedSize()
 
                 Text(sessionLabel)
                     .font(.system(size: projectFontSize - 0.5, weight: .semibold))
@@ -5236,6 +5261,8 @@ private struct SessionIdentityLine: View {
                 Text("·")
                     .font(.system(size: sessionFontSize, weight: .semibold))
                     .foregroundStyle(dividerColor)
+                    .lineLimit(1)
+                    .fixedSize()
 
                 Text(promptFallback)
                     .font(.system(size: projectFontSize - 0.5, weight: .medium))
@@ -5261,12 +5288,6 @@ private struct ProjectNameLink: View {
             .foregroundStyle(color)
             .lineLimit(1)
             .truncationMode(.tail)
-            .onTapGesture {
-                if isInteractive, let cwd, let folder = HookFolder.openableURL(cwd) {
-                    NSWorkspace.shared.open(folder)
-                }
-            }
-            .help(isInteractive && cwd != nil ? "\(L10n.shared["open_path"]) \(cwd ?? "")" : "")
     }
 }
 
@@ -5564,6 +5585,8 @@ private struct SessionCard: View {
     var compactStatusWidth: CGFloat = 64
     /// The remove-idle banner is up and would take this card.
     var markedForRemoval = false
+    /// Highlighted via keyboard navigation (`↑`/`↓`, `Ctrl+P`/`Ctrl+N`).
+    var isKeyboardSelected: Bool = false
     /// 1-based quick-jump slot (`⌘1`..`⌘9`) when shown in the expanded Hub list.
     var shortcutIndex: Int? = nil
     /// Number of visible forked child conversations nested below this card.
@@ -5690,7 +5713,17 @@ private struct SessionCard: View {
                 l10n: L10n.shared
             )
         }
-        .onHover { h in withAnimation(NotchAnimation.micro) { hovering = h } }
+        .onHover { h in
+            guard appState.surface.isExpanded else { return }
+            hovering = h
+        }
+        .onChange(of: appState.surface.isExpanded) { _, expanded in
+            if !expanded, hovering {
+                var tx = Transaction(animation: nil)
+                tx.disablesAnimations = true
+                withTransaction(tx) { hovering = false }
+            }
+        }
         .onDisappear {
             jumpValidationTask?.cancel()
             jumpValidationTask = nil
@@ -5728,27 +5761,32 @@ private struct SessionCard: View {
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                if hovering && !isCompletion {
-                    hoverActionsView
-                        .transition(.opacity)
-                } else {
-                    HStack(spacing: 5) {
-                        if showToolStatus, let tool = session.currentTool, session.status != .idle {
-                            Text(ToolNameDisplay.localizedActivityVerb(tool: tool, status: session.status))
+                Group {
+                    if hovering && !isCompletion {
+                        hoverActionsView
+                            .transition(.opacity)
+                    } else {
+                        HStack(spacing: 5) {
+                            if showToolStatus, let tool = session.currentTool, session.status != .idle {
+                                Text(ToolNameDisplay.localizedActivityVerb(tool: tool, status: session.status))
+                                    .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
+                                    .foregroundStyle(.white.opacity(0.56))
+                                    .lineLimit(1)
+                            }
+                            if shouldShowTerminalBadge {
+                                TerminalBadge(session: session)
+                            }
+                            Text(timeAgo(session.lastActivity))
                                 .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
-                                .foregroundStyle(.white.opacity(0.56))
-                                .lineLimit(1)
+                                .foregroundStyle(.white.opacity(0.42))
+                                .fixedSize()
                         }
-                        if shouldShowTerminalBadge {
-                            TerminalBadge(session: session)
-                        }
-                        Text(timeAgo(session.lastActivity))
-                            .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
-                            .foregroundStyle(.white.opacity(0.42))
-                            .fixedSize()
                     }
                 }
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(2)
             }
+            .frame(height: max(SessionCardHoverActionsView.fixedHeight, ceil(fontSize + 7)))
             if needsAttention {
                 if session.status == .waitingApproval, let idx = approvalQueueIndex {
                     approvalBlock(queueIndex: idx)
@@ -6026,7 +6064,10 @@ private struct SessionCard: View {
                     SessionTag(timeAgo(session.lastActivity), color: .white.opacity(0.45))
                 }
             }
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(2)
         }
+        .frame(height: max(SessionCardHoverActionsView.fixedHeight, ceil(fontSize + 8)))
     }
 
     /// Idle cards inside the full list (not the dedicated completion popup) stay
@@ -6405,12 +6446,16 @@ private struct SessionCard: View {
     private func cardBackground(cornerRadius: CGFloat, tint: Color? = nil) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius + 2, style: .continuous)
         let isUnread = appState.isSessionUnread(sessionId)
+        let accentColor = PanelAccentTheme(storedValue: panelAccentThemeRaw).color
         return ZStack(alignment: .leading) {
             if isGlassSurface {
                 shape.fill(Color.black.opacity(hovering ? 0.28 : 0.18))
                 shape.fill(hovering ? Color.white.opacity(0.10) : Color.white.opacity(0.045))
             } else {
                 shape.fill(hovering ? Color.white.opacity(0.075) : Color.white.opacity(0.028))
+            }
+            if isKeyboardSelected && !markedForRemoval {
+                shape.fill(accentColor.opacity(0.14))
             }
             if let tint {
                 shape.fill(tint)
@@ -6421,6 +6466,8 @@ private struct SessionCard: View {
             if markedForRemoval {
                 shape.strokeBorder(IdleSessionRemovalBanner.tint.opacity(0.8),
                                    style: StrokeStyle(lineWidth: 1, dash: [4, 3]))
+            } else if isKeyboardSelected {
+                shape.strokeBorder(accentColor.opacity(0.92), lineWidth: 1.5)
             } else if isUnread {
                 shape.strokeBorder(
                     Self.unreadFrameColor.opacity(hovering ? 1.0 : 0.85),
@@ -6440,9 +6487,13 @@ private struct SessionCard: View {
 
     private func handleSessionClick() {
         appState.markSessionRead(sessionId)
-        // Never suppress hover after clicking a session card: moving the pointer
-        // right back up to the notch should immediately arm a fresh dwell expand.
-        appState.suppressHoverUntilPointerLeaves = false
+
+        if NSEvent.modifierFlags.contains(.command),
+           let cwd = session.cwd,
+           let folder = HookFolder.openableURL(cwd) {
+            NSWorkspace.shared.open(folder)
+            return
+        }
 
         // Collapse immediately on click so the 120 Hz GPU collapse animation is
         // committed to WindowServer before macOS switches app focus / Spaces.
@@ -6459,6 +6510,10 @@ private struct SessionCard: View {
                 break
             }
         }
+
+        // Suppress hover while the pointer remains inside the collapsed pill rect right
+        // after clicking a top card; evaluatePointerHover clears it once the pointer leaves.
+        appState.suppressHoverUntilPointerLeaves = collapsedForJump
 
         let targetSession = session
         let targetSessionId = sessionId
