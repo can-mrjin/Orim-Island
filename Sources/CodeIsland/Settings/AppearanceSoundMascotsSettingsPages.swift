@@ -175,7 +175,8 @@ struct AppearancePage: View {
                             set: { panelOpacity = PanelOpacity.clamped($0) }
                         ),
                         range: PanelOpacity.minimum...PanelOpacity.maximum,
-                        step: PanelOpacity.step
+                        step: PanelOpacity.step,
+                        tickCount: 4
                     )
                 }
 

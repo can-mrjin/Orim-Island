@@ -232,4 +232,36 @@ final class PanelWindowControllerTests: XCTestCase {
         XCTAssertEqual(enIdle.pin, "Pin")
         XCTAssertEqual(enIdle.remove, "Remove")
     }
+
+    @MainActor
+    func testPanelOpacityStepAndSliderRowSnappingEliminateDrift() {
+        XCTAssertEqual(PanelOpacity.step, 0.01, accuracy: 0.0001)
+
+        let range = PanelOpacity.minimum...PanelOpacity.maximum
+        XCTAssertEqual(
+            FlowSettingsSliderRow.snappedValue(0.7000000000000001, in: range, step: PanelOpacity.step),
+            0.7,
+            accuracy: 0.0000001
+        )
+        XCTAssertEqual(
+            FlowSettingsSliderRow.snappedValue(0.784, in: range, step: PanelOpacity.step),
+            0.78,
+            accuracy: 0.0000001
+        )
+        XCTAssertEqual(
+            FlowSettingsSliderRow.snappedValue(0.1, in: range, step: PanelOpacity.step),
+            PanelOpacity.minimum,
+            accuracy: 0.0000001
+        )
+        XCTAssertEqual(
+            FlowSettingsSliderRow.snappedValue(1.5, in: range, step: PanelOpacity.step),
+            PanelOpacity.maximum,
+            accuracy: 0.0000001
+        )
+        XCTAssertEqual(
+            FlowSettingsSliderRow.snappedValue(.nan, in: range, step: PanelOpacity.step),
+            PanelOpacity.minimum,
+            accuracy: 0.0000001
+        )
+    }
 }

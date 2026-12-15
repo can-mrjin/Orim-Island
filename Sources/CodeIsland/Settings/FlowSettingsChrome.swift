@@ -307,6 +307,44 @@ struct FlowSettingsSliderRow: View {
     var tickCount: Int = 11
     var disabled: Bool = false
 
+    @State private var draftValue: Double
+    @State private var isEditing = false
+
+    init(
+        title: String,
+        subtitle: String? = nil,
+        valueText: String,
+        value: Binding<Double>,
+        range: ClosedRange<Double>,
+        step: Double,
+        tickCount: Int = 11,
+        disabled: Bool = false
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.valueText = valueText
+        self._value = value
+        self.range = range
+        self.step = step
+        self.tickCount = tickCount
+        self.disabled = disabled
+        self._draftValue = State(initialValue: Self.clamped(value.wrappedValue, in: range))
+    }
+
+    static func clamped(_ raw: Double, in range: ClosedRange<Double>) -> Double {
+        guard raw.isFinite else { return range.lowerBound }
+        return min(range.upperBound, max(range.lowerBound, raw))
+    }
+
+    static func snappedValue(_ raw: Double, in range: ClosedRange<Double>, step: Double) -> Double {
+        let clampedRaw = clamped(raw, in: range)
+        guard step > 0 else { return clampedRaw }
+        let steps = ((clampedRaw - range.lowerBound) / step).rounded()
+        let snapped = range.lowerBound + steps * step
+        let rounded = (snapped * 1_000_000).rounded() / 1_000_000
+        return clamped(rounded, in: range)
+    }
+
     var body: some View {
         FlowSettingsRow(verticalPadding: 12) {
             VStack(alignment: .leading, spacing: 8) {
@@ -319,10 +357,38 @@ struct FlowSettingsSliderRow: View {
                 }
 
                 VStack(spacing: 4) {
-                    Slider(value: $value, in: range, step: step)
-                        .disabled(disabled)
-                        .accessibilityLabel(Text(title))
-                        .accessibilityValue(Text(valueText))
+                    Slider(
+                        value: $draftValue,
+                        in: range,
+                        onEditingChanged: { editing in
+                            isEditing = editing
+                            if !editing {
+                                let finalValue = Self.snappedValue(draftValue, in: range, step: step)
+                                draftValue = finalValue
+                                if abs(value - finalValue) > 0.0001 {
+                                    value = finalValue
+                                }
+                            }
+                        }
+                    )
+                    .disabled(disabled)
+                    .accessibilityLabel(Text(title))
+                    .accessibilityValue(Text(valueText))
+                    .onChange(of: draftValue) { _, newDraft in
+                        let current = Self.clamped(value, in: range)
+                        guard isEditing || abs(newDraft - current) > 0.0001 else { return }
+                        let snapped = Self.snappedValue(newDraft, in: range, step: step)
+                        if abs(value - snapped) > 0.0001 {
+                            value = snapped
+                        }
+                    }
+                    .onChange(of: value) { _, newValue in
+                        guard !isEditing else { return }
+                        let clampedNew = Self.clamped(newValue, in: range)
+                        if abs(draftValue - clampedNew) > 0.0001 {
+                            draftValue = clampedNew
+                        }
+                    }
 
                     if tickCount > 1 {
                         HStack(spacing: 0) {
