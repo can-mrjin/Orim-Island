@@ -347,6 +347,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         panel.backgroundColor = .clear
         panel.isOpaque = false
         panel.hasShadow = false
+        panel.animationBehavior = .none
         panel.isMovableByWindowBackground = false
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
@@ -473,29 +474,76 @@ class PanelWindowController: NSObject, NSWindowDelegate {
             }
         }
 
-        // Local ⌘1..⌘9 quick-jump while the Session Hub list is expanded & focused
+        // Local keyboard navigation & ⌘1..⌘9 quick-jump while Session Hub list is expanded
         localKeyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, event.window === self.panel else { return event }
-            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            guard mods == .command,
-                  let chars = event.charactersIgnoringModifiers,
-                  chars.count == 1,
-                  let digit = Int(chars),
-                  (1...9).contains(digit) else {
-                return event
-            }
             guard self.appState.surface == .sessionList else { return event }
-            let index = digit - 1
+            let mods = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             let ids = self.appState.lastVisibleHubSessionIds
-            guard ids.indices.contains(index) else { return event }
-            let sid = ids[index]
-            guard let session = self.appState.sessions[sid] else { return event }
-            self.appState.markSessionRead(sid)
-            TerminalActivator.activate(session: session, sessionId: sid)
-            if UserDefaults.standard.bool(forKey: SettingsKey.autoCollapseAfterSessionJump) {
-                self.appState.surface = .collapsed
+
+            // ⌘1..⌘9 quick jump
+            if mods == .command,
+               let chars = event.charactersIgnoringModifiers,
+               chars.count == 1,
+               let digit = Int(chars),
+               (1...9).contains(digit) {
+                let index = digit - 1
+                guard ids.indices.contains(index) else { return event }
+                let sid = ids[index]
+                guard let session = self.appState.sessions[sid] else { return event }
+                self.appState.markSessionRead(sid)
+                TerminalActivator.activate(session: session, sessionId: sid)
+                if UserDefaults.standard.bool(forKey: SettingsKey.autoCollapseAfterSessionJump) {
+                    self.appState.surface = .collapsed
+                }
+                return nil
             }
-            return nil
+
+            let keyChar = event.charactersIgnoringModifiers?.lowercased()
+            // Move down: ↓ or Ctrl+N
+            if (mods.isEmpty && event.keyCode == 125) || (mods == .control && keyChar == "n") {
+                self.appState.keyboardSelectedSessionId = AppState.nextKeyboardSelectedSessionId(
+                    current: self.appState.keyboardSelectedSessionId,
+                    visibleIds: ids,
+                    delta: 1
+                )
+                return nil
+            }
+
+            // Move up: ↑ or Ctrl+P
+            if (mods.isEmpty && event.keyCode == 126) || (mods == .control && keyChar == "p") {
+                self.appState.keyboardSelectedSessionId = AppState.nextKeyboardSelectedSessionId(
+                    current: self.appState.keyboardSelectedSessionId,
+                    visibleIds: ids,
+                    delta: -1
+                )
+                return nil
+            }
+
+            // Enter / Return: activate selected (or first) session
+            if mods.isEmpty && (event.keyCode == 36 || event.keyCode == 76) {
+                let targetId = self.appState.keyboardSelectedSessionId ?? ids.first
+                guard let sid = targetId, let session = self.appState.sessions[sid] else { return event }
+                self.appState.markSessionRead(sid)
+                TerminalActivator.activate(session: session, sessionId: sid)
+                if UserDefaults.standard.bool(forKey: SettingsKey.autoCollapseAfterSessionJump) {
+                    self.appState.surface = .collapsed
+                }
+                return nil
+            }
+
+            // Escape: clear search first if active, otherwise collapse panel
+            if mods.isEmpty && event.keyCode == 53 {
+                if self.appState.hubSearchExpanded || !self.appState.hubSearchQuery.isEmpty {
+                    self.appState.hubSearchQuery = ""
+                    self.appState.hubSearchExpanded = false
+                } else {
+                    self.appState.surface = .collapsed
+                }
+                return nil
+            }
+
+            return event
         }
     }
 
@@ -883,6 +931,10 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         fullscreenPoller = timer
     }
 
+    static func shouldRevealAutoHiddenPanel(isExpanded: Bool, hasPendingAutoHide: Bool) -> Bool {
+        isExpanded || hasPendingAutoHide
+    }
+
     /// Update panel visibility based on settings
     private func updateVisibility() {
         guard let panel = panel else { return }
@@ -896,9 +948,10 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         }
 
         if settings.hideWhenNoSession && appState.activeSessionCount == 0 {
-            let revealForInteraction = appState.surface.isExpanded
-                || appState.pointerPrehovering
-                || autoHideAfterCollapseWork != nil
+            let revealForInteraction = Self.shouldRevealAutoHiddenPanel(
+                isExpanded: appState.surface.isExpanded,
+                hasPendingAutoHide: autoHideAfterCollapseWork != nil
+            )
             if !revealForInteraction {
                 panel.orderOut(nil)
                 MascotAnimationGate.shared.setPanelVisible(false)
@@ -984,6 +1037,9 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         // Typing into its card or pointing at it, the user already has it.
         if !isUserOnIsland { refreshCurrentScreen() }
         updateVisibility()
+        if appState.surface == .sessionList {
+            panel?.makeKey()
+        }
     }
 
     /// The user is on the island itself: it holds keyboard focus (they
@@ -1070,11 +1126,41 @@ class PanelWindowController: NSObject, NSWindowDelegate {
             let h = max(topBarH + 10, appState.visibleIslandSize.height + 12)
             return NSRect(x: midX - w / 2, y: topY - h, width: w, height: h + 8)
         } else {
-            let collapsedW = appState.collapsedIslandWidth > 1
-                ? appState.collapsedIslandWidth
-                : max(220, appState.visibleIslandSize.width)
+            return Self.collapsedHitRect(
+                panelFrame: frame,
+                collapsedWidth: appState.collapsedIslandWidth,
+                fallbackWidth: appState.visibleIslandSize.width,
+                offsetX: appState.visibleIslandOffsetX,
+                topBarHeight: topBarH,
+                autoHiddenForIdle: autoHiddenForIdle
+            )
+        }
+    }
+
+    static func collapsedHitRect(
+        panelFrame: NSRect,
+        collapsedWidth: CGFloat,
+        fallbackWidth: CGFloat,
+        offsetX: CGFloat,
+        topBarHeight: CGFloat,
+        autoHiddenForIdle: Bool
+    ) -> NSRect {
+        let topY = panelFrame.maxY
+        if autoHiddenForIdle {
+            let baseW = collapsedWidth > 1
+                ? collapsedWidth
+                : min(200, max(140, fallbackWidth))
+            let w = baseW + 8
+            let midX = panelFrame.midX
+            let h = topBarHeight + 4
+            return NSRect(x: midX - w / 2, y: topY - h, width: w, height: h + 8)
+        } else {
+            let collapsedW = collapsedWidth > 1
+                ? collapsedWidth
+                : max(220, fallbackWidth)
             let w = collapsedW + 14
-            let h = topBarH + 8
+            let midX = panelFrame.midX + offsetX
+            let h = topBarHeight + 8
             return NSRect(x: midX - w / 2, y: topY - h, width: w, height: h + 8)
         }
     }
@@ -1094,6 +1180,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
             }
         }
         if newSurface == .collapsed {
+            appState.keyboardSelectedSessionId = nil
             if appState.suppressHoverUntilPointerLeaves {
                 postCollapseHoverCooldownUntil = CACurrentMediaTime() + 0.55
             }
@@ -1192,7 +1279,8 @@ class PanelWindowController: NSObject, NSWindowDelegate {
 
             autoHideAfterCollapseWork?.cancel()
             autoHideAfterCollapseWork = nil
-            if !appState.pointerPrehovering {
+            let isAutoHidden = settings.hideWhenNoSession && appState.activeSessionCount == 0
+            if !isAutoHidden, !appState.pointerPrehovering {
                 withAnimation(NotchAnimation.hoverPrehover) {
                     appState.pointerPrehovering = true
                 }

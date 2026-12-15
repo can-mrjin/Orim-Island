@@ -564,6 +564,64 @@ final class GoogleAntigravitySupportTests: XCTestCase {
         XCTAssertFalse(TerminalActivator.shouldUseAntigravityHubActivation(session: cliSession))
     }
 
+    @MainActor
+    func testAntigravityStopWithFullyIdleFalseKeepsRunningWithoutCompletion() throws {
+        let appState = AppState()
+        let sid = "agy-bg-task"
+
+        appState.handleEvent(try makeAgyEvent([
+            "hook_event_name": "PreInvocation",
+            "_source": "google-antigravity",
+            "session_id": sid,
+            "invocationNum": 1,
+            "lastUserInput": "Run background build",
+        ]))
+        XCTAssertEqual(appState.sessions[sid]?.status, .processing)
+
+        // Model yields while a background task is still running -> stay running, no unread/completion.
+        appState.handleEvent(try makeAgyEvent([
+            "hook_event_name": "Stop",
+            "_source": "google-antigravity",
+            "session_id": sid,
+            "fullyIdle": false,
+            "terminationReason": "NO_TOOL_CALL",
+        ]))
+        XCTAssertEqual(appState.sessions[sid]?.status, .running)
+        XCTAssertEqual(appState.sessions[sid]?.currentTool, "BackgroundTask")
+        XCTAssertFalse(appState.isSessionUnread(sid))
+
+        // Final Stop with fullyIdle: true -> transitions to idle and marks unread completion.
+        appState.handleEvent(try makeAgyEvent([
+            "hook_event_name": "Stop",
+            "_source": "google-antigravity",
+            "session_id": sid,
+            "fullyIdle": true,
+            "terminationReason": "NO_TOOL_CALL",
+            "last_assistant_message": "Build complete",
+        ]))
+        XCTAssertEqual(appState.sessions[sid]?.status, .idle)
+        XCTAssertNil(appState.sessions[sid]?.currentTool)
+        XCTAssertTrue(appState.isSessionUnread(sid))
+
+        // User-canceled turn with fullyIdle: false must still settle as idle + interrupted.
+        let sidCanceled = "agy-bg-canceled"
+        appState.handleEvent(try makeAgyEvent([
+            "hook_event_name": "PreInvocation",
+            "_source": "google-antigravity",
+            "session_id": sidCanceled,
+            "invocationNum": 1,
+        ]))
+        appState.handleEvent(try makeAgyEvent([
+            "hook_event_name": "Stop",
+            "_source": "google-antigravity",
+            "session_id": sidCanceled,
+            "fullyIdle": false,
+            "terminationReason": "USER_CANCELED",
+        ]))
+        XCTAssertEqual(appState.sessions[sidCanceled]?.status, .idle)
+        XCTAssertTrue(appState.sessions[sidCanceled]?.interrupted == true)
+    }
+
     // MARK: - Helpers
 
     private func makeAgyEvent(_ overrides: [String: Any]) throws -> HookEvent {

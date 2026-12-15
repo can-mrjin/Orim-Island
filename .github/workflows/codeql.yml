@@ -15,24 +15,39 @@ permissions:
 
 concurrency:
   group: codeql-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 jobs:
   analyze:
     name: CodeQL (Swift)
     runs-on: macos-15
+    timeout-minutes: 45
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Select latest available Xcode
+      - name: Select latest available Xcode (26+)
         run: |
-          XCODE_APP="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -type d | sort -V | tail -n 1)"
+          XCODE_APP="$(find /Applications -maxdepth 1 \( -name 'Xcode_26*.app' -o -name 'Xcode_27*.app' \) -type d | sort -V | tail -n 1)"
+          if [ -z "$XCODE_APP" ]; then
+            XCODE_APP="$(find /Applications -maxdepth 1 -name 'Xcode_*.app' -type d | sort -V | tail -n 1)"
+          fi
           if [ -n "$XCODE_APP" ]; then
             sudo xcode-select -s "$XCODE_APP/Contents/Developer"
           fi
           swift --version
+          xcodebuild -version
+
+      - name: Cache SwiftPM packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            .build/checkouts
+            .build/artifacts
+          key: codeql-spm-${{ runner.os }}-${{ hashFiles('Package.resolved', 'Package.swift') }}
+          restore-keys: |
+            codeql-spm-${{ runner.os }}-
 
       - name: Initialize CodeQL
         uses: github/codeql-action/init@v3

@@ -1551,10 +1551,13 @@ private func applyHookEvent(
             effects.append(.removeSession(sessionId: sessionId))
             return effects
         }
-        // Detect ESC/Ctrl+C interruption
+        // Detect ESC/Ctrl+C interruption or background tasks still running (`fullyIdle == false`).
         let stopReason = event.rawJSON["stop_reason"] as? String ?? ""
+        let terminationReason = event.rawJSON["terminationReason"] as? String ?? ""
         let wasInterrupted = (stopReason == "user" || stopReason == "interrupted")
+            || terminationReason == "USER_CANCELED"
             || HermesHookPayload.endsInterruptedTurn(event)
+        let hasPendingBackgroundWork = (event.rawJSON["fullyIdle"] as? Bool) == false
         let hasActiveSubagents = sessions[sessionId]?.subagents.values.contains {
             $0.status != .idle
         } == true
@@ -1610,13 +1613,13 @@ private func applyHookEvent(
             }
         }
 
-        // Parent chat Stop while folded Tasks are still working — keep the card
-        // active and do not pop a premature completion (same as AfterAgentResponse).
-        if hasActiveSubagents {
+        // Parent chat Stop while folded Tasks or background jobs (`fullyIdle: false`) are still
+        // working — keep the card active and do not pop a premature completion.
+        if hasActiveSubagents || (hasPendingBackgroundWork && !wasInterrupted) {
             if !isWaiting {
                 sessions[sessionId]?.status = .running
                 if sessions[sessionId]?.currentTool == nil {
-                    sessions[sessionId]?.currentTool = "Agent"
+                    sessions[sessionId]?.currentTool = hasActiveSubagents ? "Agent" : "BackgroundTask"
                 }
             }
             // Do not latch `interrupted` onto a still-active parent+Task card.

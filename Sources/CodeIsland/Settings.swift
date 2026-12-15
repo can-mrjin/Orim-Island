@@ -265,7 +265,7 @@ struct SettingsDefaults {
     static let maxVisibleSessions = 5
     static let sessionListDensity = SessionListDensity.comfortable.rawValue
     static let panelMaterialMode = PanelMaterialMode.pureBlack.rawValue
-    static let preferredGlassMaterial = PanelMaterialMode.liquidGlass.rawValue
+    static let preferredGlassMaterial = PanelMaterialMode.vibrancy.rawValue
     static let panelOpacity: Double = 0.78
     static let panelAccentTheme = PanelAccentTheme.emerald.rawValue
     static let contentFontSize = 11
@@ -484,7 +484,10 @@ class SettingsManager {
     }
 
     var panelMaterialMode: PanelMaterialMode {
-        get { PanelMaterialMode(storedValue: defaults.string(forKey: SettingsKey.panelMaterialMode)) }
+        get {
+            let parsed = PanelMaterialMode(storedValue: defaults.string(forKey: SettingsKey.panelMaterialMode))
+            return parsed == .liquidGlass ? .vibrancy : parsed
+        }
         set { defaults.set(newValue.rawValue, forKey: SettingsKey.panelMaterialMode) }
     }
 

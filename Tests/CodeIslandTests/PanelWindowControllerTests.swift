@@ -264,4 +264,175 @@ final class PanelWindowControllerTests: XCTestCase {
             accuracy: 0.0000001
         )
     }
+
+    @MainActor
+    func testAutoHiddenCollapsedHitRectStaysStrictlyInsideNotchBounds() {
+        let frame = NSRect(x: 400, y: 800, width: 800, height: 180)
+        let hiddenRect = PanelWindowController.collapsedHitRect(
+            panelFrame: frame,
+            collapsedWidth: 180,
+            fallbackWidth: 520,
+            offsetX: 60,
+            topBarHeight: 38,
+            autoHiddenForIdle: true
+        )
+        XCTAssertEqual(hiddenRect.midX, frame.midX, accuracy: 0.001)
+        XCTAssertEqual(hiddenRect.width, 188, accuracy: 0.001)
+        XCTAssertEqual(hiddenRect.minY, frame.maxY - 42, accuracy: 0.001)
+        XCTAssertFalse(hiddenRect.contains(NSPoint(x: frame.midX + 120, y: frame.maxY - 10)))
+        XCTAssertTrue(hiddenRect.contains(NSPoint(x: frame.midX, y: frame.maxY - 10)))
+
+        let visibleRect = PanelWindowController.collapsedHitRect(
+            panelFrame: frame,
+            collapsedWidth: 180,
+            fallbackWidth: 520,
+            offsetX: 60,
+            topBarHeight: 38,
+            autoHiddenForIdle: false
+        )
+        XCTAssertEqual(visibleRect.midX, frame.midX + 60, accuracy: 0.001)
+        XCTAssertEqual(visibleRect.width, 194, accuracy: 0.001)
+        XCTAssertEqual(visibleRect.minY, frame.maxY - 46, accuracy: 0.001)
+    }
+
+    @MainActor
+    func testKeyboardSessionNavigationWrapsAndHandlesEmptyList() {
+        let ids = ["s1", "s2", "s3"]
+        XCTAssertNil(AppState.nextKeyboardSelectedSessionId(current: nil, visibleIds: [], delta: 1))
+        XCTAssertEqual(AppState.nextKeyboardSelectedSessionId(current: nil, visibleIds: ids, delta: 1), "s1")
+        XCTAssertEqual(AppState.nextKeyboardSelectedSessionId(current: nil, visibleIds: ids, delta: -1), "s3")
+        XCTAssertEqual(AppState.nextKeyboardSelectedSessionId(current: "s1", visibleIds: ids, delta: 1), "s2")
+        XCTAssertEqual(AppState.nextKeyboardSelectedSessionId(current: "s3", visibleIds: ids, delta: 1), "s1")
+        XCTAssertEqual(AppState.nextKeyboardSelectedSessionId(current: "s1", visibleIds: ids, delta: -1), "s3")
+        XCTAssertEqual(AppState.nextKeyboardSelectedSessionId(current: "missing", visibleIds: ids, delta: 1), "s1")
+    }
+
+    @MainActor
+    func testMidExpandHeightUpdatePreservesExpandFlightBeginTimeAndZeroBounce() {
+        let growing = NotchSilhouetteTiming.profile(for: .growing, speed: 1.0)
+        XCTAssertEqual(growing.widthBounce, 0, accuracy: 0.0001)
+        XCTAssertEqual(growing.heightBounce, 0, accuracy: 0.0001)
+
+        let host = NSView(frame: .zero)
+        let stage = NotchSilhouetteStageView(hostingView: host)
+        stage.animationSpeedProvider = { 1.0 }
+        stage.frame = NSRect(x: 0, y: 0, width: 780, height: 800)
+        stage.layoutSubtreeIfNeeded()
+
+        let collapsed = NotchSilhouetteTarget(
+            totalWidth: 260,
+            height: 34,
+            shoulder: 8,
+            bottomRadius: 13,
+            offsetX: 0,
+            expanded: false,
+            usesVibrancy: false,
+            strokeOpacity: 0,
+            materialMode: .vibrancy,
+            panelOpacity: 0.78
+        )
+        stage.updateSilhouette(to: collapsed, animated: false)
+
+        let expandedEstimate = NotchSilhouetteTarget(
+            totalWidth: 640,
+            height: 220,
+            shoulder: 16,
+            bottomRadius: 24,
+            offsetX: 0,
+            expanded: true,
+            usesVibrancy: true,
+            strokeOpacity: 0.16,
+            materialMode: .vibrancy,
+            panelOpacity: 0.78
+        )
+        stage.updateSilhouette(to: expandedEstimate, animated: true)
+        guard let initialBegin = stage.currentFlightBeginTime else {
+            XCTFail("Expected active expand flight")
+            return
+        }
+
+        usleep(15_000)
+
+        let expandedMeasured = NotchSilhouetteTarget(
+            totalWidth: 640,
+            height: 360,
+            shoulder: 16,
+            bottomRadius: 24,
+            offsetX: 0,
+            expanded: true,
+            usesVibrancy: true,
+            strokeOpacity: 0.16,
+            materialMode: .vibrancy,
+            panelOpacity: 0.78
+        )
+        stage.updateSilhouette(to: expandedMeasured, animated: true)
+        XCTAssertEqual(stage.currentFlightBeginTime ?? -1, initialBegin, accuracy: 0.0001)
+    }
+
+    @MainActor
+    func testAnimatedFlightKeepsGlassBackdropSynchronizedThroughoutFlight() {
+        let host = NSView(frame: .zero)
+        let stage = NotchSilhouetteStageView(hostingView: host)
+        stage.animationSpeedProvider = { 1.0 }
+        stage.frame = NSRect(x: 0, y: 0, width: 780, height: 800)
+        stage.layoutSubtreeIfNeeded()
+
+        let collapsed = NotchSilhouetteTarget(
+            totalWidth: 260,
+            height: 34,
+            shoulder: 8,
+            bottomRadius: 13,
+            offsetX: 0,
+            expanded: false,
+            usesVibrancy: false,
+            strokeOpacity: 0.0,
+            materialMode: .vibrancy,
+            panelOpacity: 0.78
+        )
+        let expanded = NotchSilhouetteTarget(
+            totalWidth: 640,
+            height: 180,
+            shoulder: 16,
+            bottomRadius: 24,
+            offsetX: 0,
+            expanded: true,
+            usesVibrancy: true,
+            strokeOpacity: 0.16,
+            materialMode: .vibrancy,
+            panelOpacity: 0.78
+        )
+
+        // Expanding in vibrancy mode must keep live frosted glass visible at consistent
+        // opacity from Frame 0 (no hidden-glass delay or post-expand opacity jump).
+        stage.updateSilhouette(to: collapsed, animated: false)
+        stage.updateSilhouette(to: expanded, animated: true)
+        XCTAssertTrue(stage.isFlightActive)
+        XCTAssertTrue(stage.isGlassSurfaceShowing)
+        XCTAssertEqual(stage.backdropLayerOpacity, 0.0, accuracy: 0.001)
+
+        // Collapsing in vibrancy mode must likewise keep glass synchronized with the morphing path.
+        stage.updateSilhouette(to: expanded, animated: false)
+        stage.updateSilhouette(to: collapsed, animated: true)
+        XCTAssertTrue(stage.isFlightActive)
+        XCTAssertTrue(stage.isGlassSurfaceShowing)
+        XCTAssertEqual(stage.backdropLayerOpacity, 0.0, accuracy: 0.001)
+
+        // Pure black mode keeps glass hidden and solid black backdrop active.
+        var pureCollapsed = collapsed
+        pureCollapsed.materialMode = .pureBlack
+        var pureExpanded = expanded
+        pureExpanded.materialMode = .pureBlack
+        pureExpanded.usesVibrancy = false
+        stage.updateSilhouette(to: pureCollapsed, animated: false)
+        stage.updateSilhouette(to: pureExpanded, animated: true)
+        XCTAssertFalse(stage.isGlassSurfaceShowing)
+        XCTAssertEqual(stage.backdropLayerOpacity, 1.0, accuracy: 0.001)
+    }
+
+    @MainActor
+    func testAutoHiddenPanelDoesNotRevealOnPrehoverOnly() {
+        XCTAssertFalse(PanelWindowController.shouldRevealAutoHiddenPanel(isExpanded: false, hasPendingAutoHide: false))
+        XCTAssertTrue(PanelWindowController.shouldRevealAutoHiddenPanel(isExpanded: true, hasPendingAutoHide: false))
+        XCTAssertTrue(PanelWindowController.shouldRevealAutoHiddenPanel(isExpanded: false, hasPendingAutoHide: true))
+    }
 }

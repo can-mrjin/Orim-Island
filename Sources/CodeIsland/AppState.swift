@@ -394,6 +394,22 @@ final class AppState {
     }
     /// Latest ordered visible session IDs in the expanded Hub list (used by ⌘1..⌘9 quick jump).
     @ObservationIgnored var lastVisibleHubSessionIds: [String] = []
+    /// Currently highlighted session ID when navigating the expanded Hub list via keyboard (`↑`/`↓`, `Ctrl+P`/`Ctrl+N`).
+    var keyboardSelectedSessionId: String? = nil
+
+    static func nextKeyboardSelectedSessionId(
+        current: String?,
+        visibleIds: [String],
+        delta: Int
+    ) -> String? {
+        guard !visibleIds.isEmpty else { return nil }
+        guard let current, let idx = visibleIds.firstIndex(of: current) else {
+            return delta >= 0 ? visibleIds.first : visibleIds.last
+        }
+        let count = visibleIds.count
+        let nextIdx = ((idx + delta) % count + count) % count
+        return visibleIds[nextIdx]
+    }
 
     var justCompletedSessionId: String? {
         if case .completionCard(let id) = surface { return id }
