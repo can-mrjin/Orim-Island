@@ -101,7 +101,7 @@ See [windows/README.md](windows/README.md) for Windows installation, shortcuts, 
 2. Drag `Orim Island.app` into `/Applications`.
 3. If macOS Gatekeeper blocks first launch on an unnotarized build, run:
    ```bash
-   xattr -cr /Applications/Orim Island.app
+   xattr -cr "/Applications/Orim Island.app"
    ```
 4. Launch Orim Island and enable the hooks for your agents in **Settings**.
 
@@ -111,7 +111,7 @@ Requires macOS 14+ and Xcode / Swift 5.9+:
 
 ```bash
 git clone https://github.com/can-mrjin/Orim-Island.git
-cd Orim Island
+cd Orim-Island
 swift build
 ```
 

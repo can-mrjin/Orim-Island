@@ -101,7 +101,7 @@ Windows 端的安装、快捷键与源码构建请见 [windows/README.zh-CN.md](
 2. 将 `Orim Island.app` 拖入 `/Applications`。
 3. 首次打开如遇系统未公证拦截，在终端执行：
    ```bash
-   xattr -cr /Applications/Orim Island.app
+   xattr -cr "/Applications/Orim Island.app"
    ```
 4. 打开应用后，在「设置」中按需开启对应工具的 Hook 即可。
 
@@ -111,7 +111,7 @@ Windows 端的安装、快捷键与源码构建请见 [windows/README.zh-CN.md](
 
 ```bash
 git clone https://github.com/can-mrjin/Orim-Island.git
-cd Orim Island
+cd Orim-Island
 swift build
 ```
 
