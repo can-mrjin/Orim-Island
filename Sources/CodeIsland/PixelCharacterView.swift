@@ -5,24 +5,43 @@ import SwiftUI
 struct ClawdView: View {
     let status: MascotAgentStatus
     var size: CGFloat = 27
+    var isCodingTool: Bool = false
 
     // Colors from clawd-on-desk & abderrahimghazali/clawd-pet (MIT)
-    private static let bodyC      = Color(red: 0.871, green: 0.533, blue: 0.427) // #DE886D
-    private static let eyeC       = Color.black
-    private static let alertC     = Color(red: 1.0, green: 0.24, blue: 0.0)     // #FF3D00
-    private static let kbBase     = Color(red: 0.271, green: 0.353, blue: 0.392) // #455A64
-    private static let kbKey      = Color(red: 0.565, green: 0.643, blue: 0.682) // #90A4AE
-    private static let kbHi       = Color.white                                  // #FFFFFF
-    private static let codeCyan   = Color(red: 0.149, green: 0.776, blue: 0.855) // #26C6DA
-    private static let codeGreen  = Color(red: 0.400, green: 0.733, blue: 0.416) // #66BB6A
-    private static let codeAmber  = Color(red: 1.000, green: 0.792, blue: 0.157) // #FFCA28
+    private static let bodyC        = Color(red: 0.871, green: 0.533, blue: 0.427) // #DE886D
+    private static let eyeC         = Color.black
+    private static let alertC       = Color(red: 1.0, green: 0.24, blue: 0.0)     // #FF3D00
+    private static let kbBase       = Color(red: 0.271, green: 0.353, blue: 0.392) // #455A64
+    private static let kbKey        = Color(red: 0.565, green: 0.643, blue: 0.682) // #90A4AE
+    private static let kbHi         = Color.white                                  // #FFFFFF
+    private static let codeCyan     = Color(red: 0.149, green: 0.776, blue: 0.855) // #26C6DA
+    private static let codeGreen    = Color(red: 0.400, green: 0.733, blue: 0.416) // #66BB6A
+    private static let codeAmber    = Color(red: 1.000, green: 0.792, blue: 0.157) // #FFCA28
+    private static let laptopShell  = Color(red: 0.200, green: 0.200, blue: 0.200) // #333333
+    private static let laptopScreen = Color(red: 0.102, green: 0.102, blue: 0.180) // #1A1A2E
+    private static let laptopBase   = Color(red: 0.267, green: 0.267, blue: 0.267) // #444444
+    private static let bracketBlue  = Color(red: 0.000, green: 0.510, blue: 0.988) // #0082FC
+    private static let screenGreen  = Color(red: 0.267, green: 1.000, blue: 0.267) // #44FF44
+    private static let cloudLight   = Color(red: 0.812, green: 0.847, blue: 0.863) // #CFD8DC
+    private static let bubbleBg     = Color(red: 0.925, green: 0.937, blue: 0.945) // #ECEFF1
+    private static let approveGreen = Color(red: 0.298, green: 0.686, blue: 0.314) // #4CAF50
+    private static let denyRed      = Color(red: 0.937, green: 0.325, blue: 0.314) // #EF5350
 
     var body: some View {
         ZStack {
             switch status {
-            case .idle:                 sleepScene
-            case .processing, .running: workScene
-            case .waitingApproval, .waitingQuestion: alertScene
+            case .idle:
+                sleepScene
+            case .processing:
+                thinkingScene
+            case .running:
+                if isCodingTool {
+                    codingScene
+                } else {
+                    workScene
+                }
+            case .waitingApproval, .waitingQuestion:
+                approvalScene
             }
         }
         .frame(width: size, height: size)
@@ -71,7 +90,7 @@ struct ClawdView: View {
         for (i, (cx, cy)) in corners.enumerated() {
             let rx = cx * ca - cy * sa + pivotX
             let ry = cx * sa + cy * ca + pivotY
-            let pt = CGPoint(x: v.ox + rx * v.s, y: v.oy + (ry - v.y0 + dy) * v.s)
+            let pt = CGPoint(x: v.ox + (rx - v.x0) * v.s, y: v.oy + (ry - v.y0 + dy) * v.s)
             if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
         }
         path.closeSubpath()
@@ -285,6 +304,261 @@ struct ClawdView: View {
             if k1 { c.fill(Path(v.r(4, 14, 1, 1)), with: .color(Self.kbHi)) }
             if k2 { c.fill(Path(v.r(10, 14, 1, 1)), with: .color(Self.kbHi)) }
             if k3 { c.fill(Path(v.r(6, 14, 1, 1)), with: .color(Self.kbHi)) }
+        }
+    }
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // CODING — adapted from abderrahimghazali/clawd-pet `clawd-coding.svg` (MIT)
+    // Side dark laptop with glowing blue/green code lines, subtle lean, right arm typing.
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    private var codingScene: some View {
+        gatedTimeline(every: 0.05) { t in
+            codingCanvas(t: t)
+        }
+    }
+
+    private func codingCanvas(t: Double) -> some View {
+        // code-scan: 2s ease-in-out (0 → 2 → 0)
+        let scanP = t.truncatingRemainder(dividingBy: 2.0) / 2.0
+        let eyeDX = CGFloat((1.0 - cos(scanP * .pi * 2)) * 1.0)
+
+        // code-blink-anim: 3s blink around 50%
+        let blP = t.truncatingRemainder(dividingBy: 3.0) / 3.0
+        let eyeScaleY: CGFloat = {
+            if blP >= 0.46 && blP <= 0.50 { return CGFloat(1.0 - 0.9 * ((blP - 0.46) / 0.04)) }
+            if blP > 0.50 && blP <= 0.54 { return CGFloat(0.1 + 0.9 * ((blP - 0.50) / 0.04)) }
+            return 1.0
+        }()
+
+        // code-type: 0.3s alternate right arm rotate (0° ↔ -10°)
+        let typeP = (t.truncatingRemainder(dividingBy: 0.6)) / 0.3
+        let typeVal = typeP <= 1.0 ? typeP : (2.0 - typeP)
+        let armRAngle = CGFloat(-10.0 * typeVal)
+
+        // bracket-float: 3s ease-out rising blue pixel brackets
+        func bracketState(delay: Double) -> (opacity: Double, dy: CGFloat) {
+            var p = ((t - delay).truncatingRemainder(dividingBy: 3.0)) / 3.0
+            if p < 0 { p += 1 }
+            let eased = 1.0 - pow(1.0 - p, 2)
+            return (0.8 * (1.0 - p), CGFloat(-6.0 * eased))
+        }
+        let b1 = bracketState(delay: 0.0)
+        let b2 = bracketState(delay: 1.0)
+        let b3 = bracketState(delay: 2.0)
+
+        return Canvas { c, sz in
+            let v = V(sz, svgW: 26, svgH: 20, svgX0: -4.0, svgY0: -3.0)
+
+            // Shadow
+            c.fill(Path(v.r(3, 15, 9, 1)), with: .color(.black.opacity(0.45)))
+
+            // Floating blue code brackets
+            if b1.opacity > 0.02 {
+                let col = Self.bracketBlue.opacity(b1.opacity)
+                c.fill(Path(v.r(-2, 0 + b1.dy, 1, 1)), with: .color(col))
+                c.fill(Path(v.r(-2, 1 + b1.dy, 1, 1)), with: .color(col))
+                c.fill(Path(v.r(-1, 2 + b1.dy, 1, 1)), with: .color(col))
+            }
+            if b2.opacity > 0.02 {
+                let col = Self.bracketBlue.opacity(b2.opacity)
+                c.fill(Path(v.r(16, -1 + b2.dy, 1, 1)), with: .color(col))
+                c.fill(Path(v.r(17, 0 + b2.dy, 1, 1)), with: .color(col))
+                c.fill(Path(v.r(16, 1 + b2.dy, 1, 1)), with: .color(col))
+            }
+            if b3.opacity > 0.02 {
+                let col = Self.bracketBlue.opacity(b3.opacity)
+                c.fill(Path(v.r(7, -3 + b3.dy, 1, 1)), with: .color(col))
+                c.fill(Path(v.r(8, -2 + b3.dy, 1, 1)), with: .color(col))
+            }
+
+            // Tiny dark laptop beside Clawd with glowing code lines
+            c.fill(Path(v.r(13, 11, 6, 4)), with: .color(Self.laptopShell))
+            c.fill(Path(v.r(13.5, 11.5, 5, 3)), with: .color(Self.laptopScreen))
+            let linePulse = 0.65 + 0.35 * sin(t * 6.0)
+            c.fill(Path(v.r(14, 12, 1.2 + CGFloat(linePulse * 0.6), 0.5)), with: .color(Self.bracketBlue))
+            c.fill(Path(v.r(14, 13, 2.0 + CGFloat((1.0 - linePulse) * 1.1), 0.5)), with: .color(Self.screenGreen))
+            c.fill(Path(v.r(12, 15, 8, 1)), with: .color(Self.laptopBase))
+
+            // Clawd body
+            for x: CGFloat in [3, 5, 9, 11] {
+                c.fill(Path(v.r(x, 13, 1, 2)), with: .color(Self.bodyC))
+            }
+            c.fill(Path(v.r(2, 6, 11, 7)), with: .color(Self.bodyC))
+            c.fill(Path(v.r(0, 9, 2, 2)), with: .color(Self.bodyC))
+            c.fill(armPath(v, x: 13, y: 9, w: 2, h: 2, pivotX: 13, pivotY: 10, angle: armRAngle, dy: 0),
+                   with: .color(Self.bodyC))
+
+            // Eyes scanning toward laptop + blinking
+            let eyeH = 2.0 * eyeScaleY
+            let eyeY = 8.0 + (2.0 - eyeH) / 2.0
+            c.fill(Path(v.r(4 + eyeDX, eyeY, 1, eyeH)), with: .color(Self.eyeC))
+            c.fill(Path(v.r(10 + eyeDX, eyeY, 1, eyeH)), with: .color(Self.eyeC))
+        }
+    }
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // THINKING — adapted from abderrahimghazali/clawd-pet `clawd-working-thinking.svg` (MIT)
+    // Foot tap, chin-scratch arm, upward glance, floating pixel thought cloud with `...`.
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    private var thinkingScene: some View {
+        gatedTimeline(every: 0.05) { t in
+            thinkingCanvas(t: t)
+        }
+    }
+
+    private func thinkingCanvas(t: Double) -> some View {
+        // wth-chin: 0.8s alternate (-35° ↔ -45°)
+        let chinP = (t.truncatingRemainder(dividingBy: 1.6)) / 0.8
+        let chinVal = chinP <= 1.0 ? chinP : (2.0 - chinP)
+        let armRAngle = CGFloat(-35.0 - 10.0 * chinVal)
+
+        // wth-tap: 1.2s inner leg tap
+        let tapP = t.truncatingRemainder(dividingBy: 1.2) / 1.2
+        let legDY: CGFloat = (tapP > 0.1 && tapP < 0.4) ? -1.0 : 0.0
+
+        // wth-look: 5s upward-right glance
+        let lookP = t.truncatingRemainder(dividingBy: 5.0) / 5.0
+        let lookUp = lookP > 0.2 && lookP < 0.8
+        let eyeDX: CGFloat = lookUp ? 1.0 : 0.0
+        let eyeDY: CGFloat = lookUp ? -1.0 : 0.0
+
+        // wth-bl: 4s blink
+        let blP = t.truncatingRemainder(dividingBy: 4.0) / 4.0
+        let eyeScaleY: CGFloat = {
+            if blP >= 0.92 && blP <= 0.96 { return CGFloat(1.0 - 0.9 * ((blP - 0.92) / 0.04)) }
+            if blP > 0.96 { return CGFloat(0.1 + 0.9 * ((blP - 0.96) / 0.04)) }
+            return 1.0
+        }()
+
+        // wth-float: 3s cloud float
+        let cloudDY = CGFloat(-0.5 + 0.5 * cos(t * 2 * .pi / 3.0))
+
+        // wth-d1/d2/d3: 1.8s sequential dots
+        let dotP = t.truncatingRemainder(dividingBy: 1.8) / 1.8
+        let d1 = dotP >= 0.15 && dotP <= 0.90
+        let d2 = dotP >= 0.40 && dotP <= 0.90
+        let d3 = dotP >= 0.65 && dotP <= 0.90
+
+        return Canvas { c, sz in
+            let v = V(sz, svgW: 27, svgH: 27, svgX0: -1.0, svgY0: -11.0)
+
+            // Shadow
+            c.fill(Path(v.r(3, 15, 9, 1)), with: .color(.black.opacity(0.45)))
+
+            // Legs (outer planted, inner tapping)
+            c.fill(Path(v.r(3, 13, 1, 2)), with: .color(Self.bodyC))
+            c.fill(Path(v.r(9, 13, 1, 2)), with: .color(Self.bodyC))
+            c.fill(Path(v.r(5, 13 + legDY, 1, 2)), with: .color(Self.bodyC))
+            c.fill(Path(v.r(11, 13 + legDY, 1, 2)), with: .color(Self.bodyC))
+
+            // Torso + left arm + chin-scratching right arm
+            c.fill(Path(v.r(2, 6, 11, 7)), with: .color(Self.bodyC))
+            c.fill(Path(v.r(0, 9, 2, 2)), with: .color(Self.bodyC))
+            c.fill(armPath(v, x: 13, y: 9, w: 2, h: 2, pivotX: 13, pivotY: 10, angle: armRAngle, dy: 0),
+                   with: .color(Self.bodyC))
+
+            // Eyes looking up at cloud
+            let eyeH = 2.0 * eyeScaleY
+            let eyeY = 8.0 + (2.0 - eyeH) / 2.0 + eyeDY
+            c.fill(Path(v.r(4 + eyeDX, eyeY, 1, eyeH)), with: .color(Self.eyeC))
+            c.fill(Path(v.r(10 + eyeDX, eyeY, 1, eyeH)), with: .color(Self.eyeC))
+
+            // Floating pixel thought cloud
+            c.fill(Path(v.r(15, 2 + cloudDY, 1, 1)), with: .color(Self.cloudLight))
+            c.fill(Path(v.r(16, -2 + cloudDY, 2, 2)), with: .color(Self.cloudLight))
+            c.fill(Path(v.r(17, -11 + cloudDY, 7, 1)), with: .color(Self.cloudLight))
+            c.fill(Path(v.r(16, -10 + cloudDY, 9, 3)), with: .color(Self.cloudLight))
+            c.fill(Path(v.r(17, -7 + cloudDY, 7, 1)), with: .color(Self.cloudLight))
+
+            // Animated typing dots inside cloud
+            if d1 { c.fill(Path(v.r(18, -9 + cloudDY, 1, 1)), with: .color(Self.kbBase)) }
+            if d2 { c.fill(Path(v.r(20, -9 + cloudDY, 1, 1)), with: .color(Self.kbBase)) }
+            if d3 { c.fill(Path(v.r(22, -9 + cloudDY, 1, 1)), with: .color(Self.kbBase)) }
+        }
+    }
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // APPROVAL — adapted from abderrahimghazali/clawd-pet `clawd-working-awaiting-approval.svg` (MIT)
+    // Raised waving arm, foot tap, floating permission bubble with `?` & pulsing Yes/No bars.
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    private var approvalScene: some View {
+        ZStack {
+            MascotAlertGlow(color: Self.alertC, peak: 0.10, size: size)
+            gatedTimeline(every: 0.05, staticTime: 0.35) { t in
+                approvalCanvas(t: t)
+            }
+        }
+    }
+
+    private func approvalCanvas(t: Double) -> some View {
+        // wap-raise: 0.5s alternate (60° ↔ 80°)
+        let armP = (t.truncatingRemainder(dividingBy: 1.0)) / 0.5
+        let armVal = armP <= 1.0 ? armP : (2.0 - armP)
+        let armLAngle = CGFloat(60.0 + 20.0 * armVal)
+
+        // wap-tap: 1.2s foot tap
+        let tapP = t.truncatingRemainder(dividingBy: 1.2) / 1.2
+        let legDY: CGFloat = (tapP > 0.1 && tapP < 0.4) ? -1.0 : 0.0
+
+        // wap-look: 4s glance up-right at permission bubble
+        let lookP = t.truncatingRemainder(dividingBy: 4.0) / 4.0
+        let eyeDX: CGFloat = lookP < 0.75 ? 1.0 : 0.0
+        let eyeDY: CGFloat = lookP < 0.75 ? -1.0 : 0.0
+
+        // wap-bl: 4s blink
+        let blP = t.truncatingRemainder(dividingBy: 4.0) / 4.0
+        let eyeScaleY: CGFloat = {
+            if blP >= 0.92 && blP <= 0.96 { return CGFloat(1.0 - 0.9 * ((blP - 0.92) / 0.04)) }
+            if blP > 0.96 { return CGFloat(0.1 + 0.9 * ((blP - 0.96) / 0.04)) }
+            return 1.0
+        }()
+
+        // wap-float: 3s bubble float
+        let boxDY = CGFloat(-0.5 + 0.5 * cos(t * 2 * .pi / 3.0))
+
+        // wap-y / wap-n: alternating pulse
+        let optP = 0.5 + 0.5 * sin(t * .pi)
+        let yesOp = 0.35 + 0.65 * optP
+        let noOp = 0.35 + 0.65 * (1.0 - optP)
+
+        return Canvas { c, sz in
+            let v = V(sz, svgW: 29, svgH: 25, svgX0: -1.0, svgY0: -8.5)
+
+            // Shadow
+            c.fill(Path(v.r(3, 15, 9, 1)), with: .color(.black.opacity(0.45)))
+
+            // Floating permission bubble
+            c.fill(Path(v.r(14, -8 + boxDY, 14, 11)), with: .color(Self.kbKey))
+            c.fill(Path(v.r(15, -7 + boxDY, 12, 9)), with: .color(Self.bubbleBg))
+            // Question mark glyph
+            c.fill(Path(v.r(20, -6 + boxDY, 3, 1)), with: .color(Self.kbBase))
+            c.fill(Path(v.r(22, -5 + boxDY, 1, 1)), with: .color(Self.kbBase))
+            c.fill(Path(v.r(21, -4 + boxDY, 1, 1)), with: .color(Self.kbBase))
+            c.fill(Path(v.r(21, -2 + boxDY, 1, 1)), with: .color(Self.kbBase))
+            // Alternating green/red approve/deny bars
+            c.fill(Path(v.r(16, 0 + boxDY, 4, 1)), with: .color(Self.approveGreen.opacity(yesOp)))
+            c.fill(Path(v.r(22, 0 + boxDY, 4, 1)), with: .color(Self.denyRed.opacity(noOp)))
+            // Tail
+            c.fill(Path(v.r(17, 3 + boxDY, 2, 1)), with: .color(Self.kbKey))
+            c.fill(Path(v.r(16, 4 + boxDY, 1, 1)), with: .color(Self.kbKey))
+
+            // Legs
+            c.fill(Path(v.r(3, 13, 1, 2)), with: .color(Self.bodyC))
+            c.fill(Path(v.r(9, 13, 1, 2)), with: .color(Self.bodyC))
+            c.fill(Path(v.r(5, 13 + legDY, 1, 2)), with: .color(Self.bodyC))
+            c.fill(Path(v.r(11, 13 + legDY, 1, 2)), with: .color(Self.bodyC))
+
+            // Torso + raised waving left arm + right arm
+            c.fill(Path(v.r(2, 6, 11, 7)), with: .color(Self.bodyC))
+            c.fill(armPath(v, x: 0, y: 9, w: 2, h: 2, pivotX: 2, pivotY: 10, angle: armLAngle, dy: 0),
+                   with: .color(Self.bodyC))
+            c.fill(Path(v.r(13, 9, 2, 2)), with: .color(Self.bodyC))
+
+            // Eyes looking up at permission bubble
+            let eyeH = 2.0 * eyeScaleY
+            let eyeY = 8.0 + (2.0 - eyeH) / 2.0 + eyeDY
+            c.fill(Path(v.r(4 + eyeDX, eyeY, 1, eyeH)), with: .color(Self.eyeC))
+            c.fill(Path(v.r(10 + eyeDX, eyeY, 1, eyeH)), with: .color(Self.eyeC))
         }
     }
 

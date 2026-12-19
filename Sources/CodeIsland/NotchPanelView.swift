@@ -1146,7 +1146,7 @@ private struct CompactLeftWing: View {
             } else {
                 // Minimalist single mascot on the left — locked to the #1 top
                 // main conversation (pinned or newest created).
-                MascotView(source: displaySource, status: displayStatus, size: mascotSize)
+                MascotView(source: displaySource, status: displayStatus, size: mascotSize, toolName: displaySession?.currentTool)
                     .id(displaySource)
                     .transition(.opacity)
                     .animation(.easeInOut(duration: 0.2), value: displaySource)
@@ -5797,7 +5797,7 @@ private struct SessionCard: View {
                         .frame(width: 6.5, height: 6.5)
                         .shadow(color: dotColor.opacity(0.65), radius: 2.5)
                 }
-                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 16, animate: session.effectiveDisplayStatus != .idle)
+                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 16, animate: session.effectiveDisplayStatus != .idle, toolName: session.currentTool)
                     .frame(width: 18)
                 SessionIdentityLine(
                     session: session,
@@ -5981,7 +5981,7 @@ private struct SessionCard: View {
     /// Character + subagent icons (kept steady across thinking/tool transitions).
     private func mascotColumn(topPadding: CGFloat) -> some View {
         VStack(spacing: 3) {
-            MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 32, animate: session.effectiveDisplayStatus != .idle)
+            MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 32, animate: session.effectiveDisplayStatus != .idle, toolName: session.currentTool)
             if showAgentDetails && !session.subagents.isEmpty {
                 let sorted = session.subagents.values.sorted { $0.startTime < $1.startTime }
                 // Grid: 4 per row, 8px icons
@@ -6383,7 +6383,7 @@ private struct SessionCard: View {
         let expands = compactExpands
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 18, animate: session.effectiveDisplayStatus != .idle)
+                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 18, animate: session.effectiveDisplayStatus != .idle, toolName: session.currentTool)
                     .frame(width: 22)
                 Text(session.headline(showProjectName: showProjectName).text)
                     .font(.system(size: fontSize, weight: .bold, design: .monospaced))

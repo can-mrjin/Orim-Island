@@ -22,6 +22,8 @@ struct MascotView: View {
     /// Set to `false` on idle/historical cards in the expanded list so completed
     /// sessions don't spawn concurrent sleeping Canvas clocks.
     var animate: Bool = true
+    /// Optional active tool name (used by Clawd to pick coding laptop vs typing scene).
+    var toolName: String? = nil
     @AppStorage(SettingsKey.mascotSpeed) private var speedPct = SettingsDefaults.mascotSpeed
     @ObservedObject private var animationGate = MascotAnimationGate.shared
 
@@ -81,11 +83,24 @@ struct MascotView: View {
             case "dsh":
                 DeepSeekView(status: status, size: size)
             default:
-                ClawdView(status: status, size: size)
+                ClawdView(status: status, size: size, isCodingTool: Self.isCodingToolName(toolName))
             }
         }
         .environment(\.mascotSpeed, Double(speedPct) / 100.0)
         .environment(\.mascotAnimationsActive, animationGate.animationsActive && animate)
         .environment(\.mascotAnimationEpoch, animationGate.epoch)
+    }
+
+    private static func isCodingToolName(_ raw: String?) -> Bool {
+        guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !name.isEmpty else {
+            return false
+        }
+        return name.contains("edit")
+            || name.contains("write")
+            || name.contains("bash")
+            || name.contains("command")
+            || name.contains("patch")
+            || name.contains("terminal")
+            || name.contains("exec")
     }
 }
