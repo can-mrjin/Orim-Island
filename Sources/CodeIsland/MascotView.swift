@@ -27,6 +27,7 @@ struct MascotView: View {
     /// Set to `true` for completed/unread idle cards so Clawd celebrates instead of sleeping.
     var isCompleted: Bool = false
     @AppStorage(SettingsKey.mascotSpeed) private var speedPct = SettingsDefaults.mascotSpeed
+    @AppStorage(SettingsKey.antigravitySkin) private var antigravitySkinRaw = SettingsDefaults.antigravitySkin
     @ObservedObject private var animationGate = MascotAnimationGate.shared
 
     var body: some View {
@@ -38,8 +39,13 @@ struct MascotView: View {
             case "grok":
                 GrokView(status: status, size: size)
             case "gemini", "google-antigravity":
-                // Google Antigravity is Gemini-based — reuse the Gemini mascot.
-                GeminiView(status: status, size: size)
+                // Google Antigravity / Gemini — supports selectable Atom sprite skins (MIT).
+                let atomSkin = AtomSkin(storedValue: antigravitySkinRaw)
+                if atomSkin.isSpriteSkin {
+                    AtomSpriteView(skin: atomSkin, status: status, size: size, isCompleted: isCompleted)
+                } else {
+                    GeminiView(status: status, size: size)
+                }
             case "cursor", "cursor-cli":
                 CursorView(status: status, size: size)
             case "trae", "traecn", "traecli":
@@ -63,7 +69,12 @@ struct MascotView: View {
             case "qwen":
                 QwenView(status: status, size: size)
             case "antigravity":
-                AntiGravityView(status: status, size: size)
+                let atomSkin = AtomSkin(storedValue: antigravitySkinRaw)
+                if atomSkin.isSpriteSkin {
+                    AtomSpriteView(skin: atomSkin, status: status, size: size, isCompleted: isCompleted)
+                } else {
+                    AntiGravityView(status: status, size: size)
+                }
             case "workbuddy":
                 WorkBuddyView(status: status, size: size)
             case "hermes":

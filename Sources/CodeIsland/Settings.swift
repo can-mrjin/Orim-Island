@@ -173,6 +173,7 @@ enum SettingsKey {
 
     // Mascot
     static let mascotSpeed = "mascotSpeed"
+    static let antigravitySkin = "antigravitySkin"
 
     // Session grouping
     static let sessionGroupingMode = "sessionGroupingMode"
@@ -304,7 +305,8 @@ struct SettingsDefaults {
     static let showTaskProgress = true
     static let taskProgressStyle = TaskProgressStyle.compact.rawValue
 
-    static let mascotSpeed = 100  // percentage: 0–300, 0 = silent
+    static let mascotSpeed = 100
+    static let antigravitySkin = "atom"  // percentage: 0–300, 0 = silent
 
     static let sessionGroupingMode = "all"
 
@@ -441,6 +443,7 @@ class SettingsManager {
             SettingsKey.showTaskProgress: SettingsDefaults.showTaskProgress,
             SettingsKey.taskProgressStyle: SettingsDefaults.taskProgressStyle,
             SettingsKey.mascotSpeed: SettingsDefaults.mascotSpeed,
+            SettingsKey.antigravitySkin: SettingsDefaults.antigravitySkin,
             SettingsKey.sessionGroupingMode: SettingsDefaults.sessionGroupingMode,
             SettingsKey.showToolStatus: SettingsDefaults.showToolStatus,
             SettingsKey.collapsedWidthScale: SettingsDefaults.collapsedWidthScale,

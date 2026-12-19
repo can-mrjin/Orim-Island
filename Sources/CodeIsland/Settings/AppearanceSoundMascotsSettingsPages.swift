@@ -997,6 +997,7 @@ struct MascotsPage: View {
     @State private var previewStatus: AgentStatus = .processing
     @AppStorage(SettingsKey.mascotSpeed) private var mascotSpeed = SettingsDefaults.mascotSpeed
     @AppStorage(SettingsKey.defaultSource) private var defaultSource = SettingsDefaults.defaultSource
+    @AppStorage(SettingsKey.antigravitySkin) private var antigravitySkinRaw = SettingsDefaults.antigravitySkin
 
     private let mascotList: [(name: String, source: String, desc: String, color: Color)] = [
         ("Clawd", "claude", "Claude Code", Color(red: 0.871, green: 0.533, blue: 0.427)),
@@ -1065,6 +1066,66 @@ struct MascotsPage: View {
                     step: 25,
                     tickCount: 13
                 )
+
+                FlowSettingsDivider()
+                FlowSettingsRow {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Antigravity / Gemini 皮肤")
+                                    .font(.system(size: 13.5))
+                                Text("来自 Arnav8452/atom (MIT)，实时预览当前选中的动画状态")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Picker("", selection: $antigravitySkinRaw) {
+                                ForEach(AtomSkin.allCases) { skin in
+                                    Text(skin.displayName).tag(skin.rawValue)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width: 140)
+                        }
+                        HStack(spacing: 10) {
+                            ForEach(AtomSkin.allCases) { skin in
+                                let selected = antigravitySkinRaw == skin.rawValue
+                                Button {
+                                    antigravitySkinRaw = skin.rawValue
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(selected ? Color.accentColor.opacity(0.18) : Color.black.opacity(0.75))
+                                                .frame(width: 50, height: 42)
+                                            if skin.isSpriteSkin {
+                                                AtomSpriteView(
+                                                    skin: skin,
+                                                    status: previewStatus,
+                                                    size: 32
+                                                )
+                                            } else {
+                                                GeminiView(
+                                                    status: previewStatus,
+                                                    size: 28
+                                                )
+                                            }
+                                        }
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                                        )
+                                        Text(skin.displayName)
+                                            .font(.system(size: 10, weight: selected ? .semibold : .regular))
+                                            .foregroundStyle(selected ? .primary : .secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
 
                 FlowSettingsDivider()
                 FlowSettingsPickerRow(
