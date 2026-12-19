@@ -5797,7 +5797,7 @@ private struct SessionCard: View {
                         .frame(width: 6.5, height: 6.5)
                         .shadow(color: dotColor.opacity(0.65), radius: 2.5)
                 }
-                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 16, animate: false)
+                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 16, animate: session.effectiveDisplayStatus != .idle)
                     .frame(width: 18)
                 SessionIdentityLine(
                     session: session,

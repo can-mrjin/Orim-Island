@@ -7,12 +7,14 @@ struct ClawdView: View {
     var size: CGFloat = 27
 
     // Colors from clawd-on-desk
-    private static let bodyC  = Color(red: 0.871, green: 0.533, blue: 0.427) // #DE886D
-    private static let eyeC   = Color.black
-    private static let alertC = Color(red: 1.0, green: 0.24, blue: 0.0)     // #FF3D00
-    private static let kbBase = Color(red: 0.38, green: 0.44, blue: 0.50)  // lighter base
-    private static let kbKey  = Color(red: 0.60, green: 0.66, blue: 0.72)  // visible keys
-    private static let kbHi   = Color.white                                 // bright flash
+    private static let bodyC       = Color(red: 0.871, green: 0.533, blue: 0.427) // #DE886D
+    private static let bodyDarkC   = Color(red: 0.725, green: 0.408, blue: 0.318) // #B96851 (3/4 right shade)
+    private static let bodyHiC     = Color(red: 0.925, green: 0.608, blue: 0.498) // #EC9B7F (front typing arm)
+    private static let eyeC        = Color.black
+    private static let alertC      = Color(red: 1.0, green: 0.24, blue: 0.0)     // #FF3D00
+    private static let laptopC     = Color(red: 0.64, green: 0.67, blue: 0.71)   // silver laptop shell
+    private static let laptopDarkC = Color(red: 0.42, green: 0.45, blue: 0.49)   // base shadow edge
+    private static let laptopGlowC = Color(red: 0.82, green: 0.91, blue: 1.0)    // subtle screen sheen
 
     var body: some View {
         ZStack {
@@ -167,105 +169,100 @@ struct ClawdView: View {
     }
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    // WORK — typing: bounce + arm rotation + keyboard + squinted eyes
+    // WORK — 3/4 side-view Clawd typing on a tiny silver laptop
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     private var workScene: some View {
-        gatedTimeline(every: 0.03) { t in
+        gatedTimeline(every: 0.05) { t in
             workCanvas(t: t)
         }
     }
 
     private func workCanvas(t: Double) -> some View {
-        // Thinking pause: every ~11s Clawd stops typing for a beat, hands
-        // hovering, eyes drifting up — bursts feel intentional, not looped (#15).
-        let pause = MascotMotion.quirk(t, cycle: 11.0, duration: 1.4, seed: 0x7A9)
+        // Brief thinking pause every ~10s where both claws hover and look up.
+        let pause = MascotMotion.quirk(t, cycle: 10.0, duration: 1.2, seed: 0x7A9)
         let typingIntensity = 1.0 - Double(pause)
 
-        // Body bounce softens to a breath-sway while pausing.
-        let bounce = sin(t * 2 * .pi / 0.35) * 1.2 * typingIntensity
-            + sin(t * 2 * .pi / 2.8) * 0.35 * (1 - typingIntensity)
-        let breathe = sin(t * 2 * .pi / 3.2)
+        // Subtle body bob synced with typing rhythm.
+        let bob = sin(t * 2 * .pi / 0.36) * 0.32 * typingIntensity
+            + sin(t * 2 * .pi / 2.6) * 0.18 * (1 - typingIntensity)
 
-        // Arm typing with humanized cadence: strokes occasionally skip
-        // (bursts and micro-pauses), and both arms lift while thinking.
-        let strokeL = MascotMotion.typingStroke(t, cadence: 0.15, seed: 0x1EF7)
-        let strokeR = MascotMotion.typingStroke(t, cadence: 0.12, seed: 0x819)
-        let armLRaw = (strokeL.active ? sin(t * 2 * .pi / 0.15) : -0.6) * typingIntensity
-        let armRRaw = (strokeR.active ? sin(t * 2 * .pi / 0.12) : -0.6) * typingIntensity
-        let armL = armLRaw * 22.5 - 32.5        // -55 to -10
-        let armR = armRRaw * 22.5 + 32.5        // 10 to 55
+        // Crisp alternating two-arm typing cycle (taps laptop keyboard).
+        let cycle = sin(t * 2 * .pi / 0.28)
+        let frontDown = cycle > 0 ? 1.0 : 0.0
+        let backDown = cycle > 0 ? 0.0 : 1.0
+        let strokeBoost = max(0, abs(cycle) - 0.15) * typingIntensity
 
-        // Key flash only on real strokes.
-        let leftHit = strokeL.active && armLRaw > 0.3
-        let rightHit = strokeR.active && armRRaw > 0.3
-        // Vary which key lights per stroke slot (deterministic).
-        let leftKeyCol = Int(MascotMotion.hash01(strokeL.slot, seed: 0xFACE0) * 3)
-        let rightKeyCol = 3 + Int(MascotMotion.hash01(strokeR.slot, seed: 0xFACE1) * 3)
+        let frontArmY: CGFloat = 10.1 + CGFloat(frontDown * 1.45 * typingIntensity - (1 - typingIntensity) * 0.6)
+        let backArmY: CGFloat  = 9.5 + CGFloat(backDown * 1.35 * typingIntensity - (1 - typingIntensity) * 0.4)
 
-        // Eyes: squinted while typing; look up during the thinking pause or
-        // the occasional screen-scan; natural blink cadence on top.
-        let scanPhase = t.truncatingRemainder(dividingBy: 10.0)
-        let scanning = scanPhase > 5.7 && scanPhase < 6.9
-        let eyeScale: CGFloat = (scanning || pause > 0.3) ? 1.0 : 0.5
-        let eyeDY: CGFloat = eyeScale < 0.8 ? 1.0 : -0.5
-        let finalEyeScale = eyeScale * max(0.1, MascotMotion.blink(t, seed: 0xB1))
+        // Eyes blink naturally and glance slightly toward the screen while typing.
+        let eyeScale = max(0.15, MascotMotion.blink(t, seed: 0xB1))
+        let eyeDY: CGFloat = pause > 0.3 ? -0.35 : 0.1
+
+        // Subtle screen glow flicker on active strokes.
+        let screenGlowOpacity = 0.25 + 0.35 * strokeBoost
 
         return Canvas { c, sz in
-            let v = V(sz, svgW: 16, svgH: 11, svgY0: 5.5)
-            let dy = bounce
+            let v = V(sz, svgW: 16, svgH: 10, svgY0: 5.5)
+            let dy = CGFloat(bob)
 
-            // 1. Shadow
-            let shadowW: CGFloat = 9 - abs(dy) * 0.3
-            c.fill(Path(v.r(3 + (9 - shadowW) / 2, 15, shadowW, 1)),
-                   with: .color(.black.opacity(max(0.1, 0.4 - abs(dy) * 0.03))))
+            // 1. Soft ground shadow under laptop and legs
+            c.fill(Path(v.r(1.8, 14.3, 12.6, 0.7)),
+                   with: .color(.black.opacity(0.28)))
 
-            // 2. Short legs (h=2, behind keyboard)
-            for x: CGFloat in [3, 5, 9, 11] {
-                c.fill(Path(v.r(x, 13, 1, 2)), with: .color(Self.bodyC))
+            // 2. Back shading gap under torso between legs
+            c.fill(Path(v.r(6.2, 12.2, 7.6, 1.5)),
+                   with: .color(.black.opacity(0.22)))
+
+            // 3. Four seated 3/4 pixel legs (front pair + rear pair)
+            let legXs: [(CGFloat, Color)] = [
+                (6.0, Self.bodyC),
+                (8.0, Self.bodyC),
+                (10.6, Self.bodyC),
+                (12.6, Self.bodyDarkC),
+            ]
+            for (lx, col) in legXs {
+                c.fill(Path(v.r(lx, 12.1 + dy * 0.25, 1.05, 1.35)), with: .color(col))
+                c.fill(Path(v.r(lx + 0.35, 13.3, 1.2, 0.9)), with: .color(col))
             }
 
-            // 3. Torso
-            let bScale = 1.0 + breathe * 0.015
-            let torsoW = 11 * bScale
-            c.fill(Path(v.r(2 - (torsoW - 11) / 2, 6, torsoW, 7, dy: dy)),
-                   with: .color(Self.bodyC))
+            // 4. Tiny open silver laptop on the left
+            var lid = Path()
+            lid.move(to: CGPoint(x: v.ox + 0.2 * v.s, y: v.oy + (9.9 - v.y0) * v.s))
+            lid.addLine(to: CGPoint(x: v.ox + 1.05 * v.s, y: v.oy + (9.9 - v.y0) * v.s))
+            lid.addLine(to: CGPoint(x: v.ox + 3.1 * v.s, y: v.oy + (13.35 - v.y0) * v.s))
+            lid.addLine(to: CGPoint(x: v.ox + 2.25 * v.s, y: v.oy + (13.35 - v.y0) * v.s))
+            lid.closeSubpath()
+            c.fill(lid, with: .color(Self.laptopC))
 
-            // 4. Eyes
-            let eyeH: CGFloat = 2 * finalEyeScale
-            let eyeY: CGFloat = 8 + (2 - eyeH) / 2 + eyeDY
-            c.fill(Path(v.r(4, eyeY, 1, eyeH, dy: dy)), with: .color(Self.eyeC))
-            c.fill(Path(v.r(10, eyeY, 1, eyeH, dy: dy)), with: .color(Self.eyeC))
+            // Subtle illuminated screen edge facing Clawd
+            var glow = Path()
+            glow.move(to: CGPoint(x: v.ox + 0.95 * v.s, y: v.oy + (10.15 - v.y0) * v.s))
+            glow.addLine(to: CGPoint(x: v.ox + 1.25 * v.s, y: v.oy + (10.15 - v.y0) * v.s))
+            glow.addLine(to: CGPoint(x: v.ox + 3.15 * v.s, y: v.oy + (13.2 - v.y0) * v.s))
+            glow.addLine(to: CGPoint(x: v.ox + 2.85 * v.s, y: v.oy + (13.2 - v.y0) * v.s))
+            glow.closeSubpath()
+            c.fill(glow, with: .color(Self.laptopGlowC.opacity(screenGlowOpacity)))
 
-            // 5. Keyboard (on top of legs)
-            c.fill(Path(v.r(-0.5, 11.8, 16, 3.5)), with: .color(Self.kbBase))
-            // Key grid: 6 columns × 3 rows
-            for row in 0..<3 {
-                let ky = 12.2 + CGFloat(row) * 1.0
-                for col in 0..<6 {
-                    let kx = 0.3 + CGFloat(col) * 2.5
-                    let w: CGFloat = (col == 2 && row == 1) ? 4.5 : 2.0
-                    c.fill(Path(v.r(kx, ky, w, 0.7)), with: .color(Self.kbKey))
-                }
-            }
-            // Key flashes synced with arm hits
-            if leftHit {
-                let row = leftKeyCol % 3
-                let kx = 0.3 + CGFloat(leftKeyCol) * 2.5
-                let ky = 12.2 + CGFloat(row) * 1.0
-                c.fill(Path(v.r(kx, ky, 2.0, 0.7)), with: .color(Self.kbHi.opacity(0.9)))
-            }
-            if rightHit {
-                let row = (rightKeyCol - 3) % 3
-                let kx = 0.3 + CGFloat(rightKeyCol) * 2.5
-                let ky = 12.2 + CGFloat(row) * 1.0
-                c.fill(Path(v.r(kx, ky, 2.0, 0.7)), with: .color(Self.kbHi.opacity(0.9)))
-            }
+            // Laptop base resting flat
+            c.fill(Path(v.r(2.1, 13.35, 3.8, 0.55)), with: .color(Self.laptopC))
+            c.fill(Path(v.r(2.1, 13.85, 3.8, 0.35)), with: .color(Self.laptopDarkC))
 
-            // 6. Arms on top — pivot at body connection (inner edge of arm)
-            c.fill(armPath(v, x: 0, y: 9, w: 2, h: 2, pivotX: 2, pivotY: 10,
-                           angle: armL, dy: dy), with: .color(Self.bodyC))
-            c.fill(armPath(v, x: 13, y: 9, w: 2, h: 2, pivotX: 13, pivotY: 10,
-                           angle: armR, dy: dy), with: .color(Self.bodyC))
+            // 5. Back typing arm (behind torso front edge)
+            c.fill(Path(v.r(3.4, backArmY + dy, 2.3, 1.35)), with: .color(Self.bodyDarkC))
+
+            // 6. 3/4 cube torso (bright front face + darker shaded right side)
+            c.fill(Path(v.r(5.3, 6.6 + dy, 6.9, 5.7)), with: .color(Self.bodyC))
+            c.fill(Path(v.r(12.2, 6.6 + dy, 2.6, 5.7)), with: .color(Self.bodyDarkC))
+
+            // 7. Eyes facing left toward laptop
+            let eyeH: CGFloat = 1.65 * CGFloat(eyeScale)
+            let eyeY: CGFloat = 8.2 + (1.65 - eyeH) / 2 + eyeDY + dy
+            c.fill(Path(v.r(5.75, eyeY, 0.95, eyeH)), with: .color(Self.eyeC))
+            c.fill(Path(v.r(9.15, eyeY, 0.95, eyeH)), with: .color(Self.eyeC))
+
+            // 8. Front typing arm reaching onto the laptop keyboard
+            c.fill(Path(v.r(3.0, frontArmY + dy, 2.6, 1.5)), with: .color(Self.bodyHiC))
         }
     }
 
@@ -277,7 +274,7 @@ struct ClawdView: View {
         ZStack {
             MascotAlertGlow(color: Self.alertC, peak: 0.12, size: size)
 
-            gatedTimeline(every: 0.03) { t in
+            gatedTimeline(every: 0.03, staticTime: 0.22) { t in
                 alertCanvas(t: t)
             }
         }
