@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <LangVersion>12</LangVersion>
-    <Version>1.0.3-beta.1</Version>
+    <Version>1.0.3-beta.2</Version>
     <Authors>Orim Island Contributors</Authors>
     <RepositoryUrl>https://github.com/can-mrjin/Orim-Island</RepositoryUrl>
   </PropertyGroup>

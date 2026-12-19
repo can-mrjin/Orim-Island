@@ -406,7 +406,7 @@ struct NotchPanelView: View {
                 ? .minimal
                 : SessionListDensity(storedValue: UserDefaults.standard.string(forKey: SettingsKey.sessionListDensity) ?? SettingsDefaults.sessionListDensity)
             let rowHeight: CGFloat = switch density {
-            case .minimal: 36
+            case .minimal: 52
             case .compact: 44
             case .comfortable: 80
             }
@@ -1191,6 +1191,8 @@ private struct ExpandedHeaderFilterStrip: View {
     var appState: AppState
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.notchGlassSurface) private var isGlass
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
 
     private func label(for item: SessionHubFilter) -> String {
         switch item {
@@ -1222,12 +1224,14 @@ private struct ExpandedHeaderFilterStrip: View {
     }
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: isMinimalStyle ? 1 : 3) {
             ForEach(SessionHubFilter.allCases) { item in
                 let isSelected = appState.hubFilter == item
                 let cnt = count(for: item)
                 Button {
-                    appState.hubFilter = item
+                    withAnimation(NotchAnimation.micro) {
+                        appState.hubFilter = item
+                    }
                 } label: {
                     HStack(spacing: 3) {
                         if let dot = dotColor(for: item) {
@@ -1237,40 +1241,45 @@ private struct ExpandedHeaderFilterStrip: View {
                         }
                         Text(label(for: item))
                             .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? .white : .white.opacity(isGlass ? 0.80 : 0.60))
+                            .foregroundStyle(isSelected ? .white.opacity(0.96) : .white.opacity(isGlass ? 0.62 : 0.50))
                             .lineLimit(1)
-                        if cnt > 0 {
+                        if cnt > 0 && (!isMinimalStyle || isSelected || item == .unread || item == .active) {
                             Text("\(cnt)")
-                                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                .font(.system(size: 9.5, weight: .medium, design: .rounded))
                                 .monospacedDigit()
-                                .foregroundStyle(isSelected ? .white.opacity(0.94) : .white.opacity(isGlass ? 0.68 : 0.45))
+                                .foregroundStyle(isSelected ? .white.opacity(0.76) : .white.opacity(isGlass ? 0.48 : 0.36))
                                 .lineLimit(1)
                         }
                     }
-                    .padding(.horizontal, 6.5)
+                    .padding(.horizontal, isMinimalStyle ? 7 : 6.5)
                     .padding(.vertical, 3)
                     .background(
-                        ZStack {
-                            if isGlass {
+                        Group {
+                            if isSelected {
                                 Capsule(style: .continuous)
-                                    .fill(Color.black.opacity(isSelected ? 0.34 : 0.18))
+                                    .fill(Color.white.opacity(isGlass ? 0.16 : 0.13))
+                            } else if !isMinimalStyle {
+                                Capsule(style: .continuous)
+                                    .fill(Color.white.opacity(isGlass ? 0.05 : 0.03))
                             }
-                            Capsule(style: .continuous)
-                                .fill(Color.white.opacity(isSelected ? (isGlass ? 0.22 : 0.14) : (isGlass ? 0.08 : 0.04)))
                         }
                     )
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .strokeBorder(
-                                isGlass
-                                    ? (isSelected ? NotchGlassStyleTokens.pillSelectedBorder : NotchGlassStyleTokens.pillIdleBorder)
-                                    : (isSelected ? NotchGlassStyleTokens.plainSelectedBorder : NotchGlassStyleTokens.plainIdleBorder),
-                                lineWidth: isGlass ? 0.65 : 0.5
-                            )
-                    )
+                    .overlay {
+                        if !isMinimalStyle && isSelected {
+                            Capsule(style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                        }
+                    }
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
+            }
+        }
+        .padding(isMinimalStyle ? 2 : 0)
+        .background {
+            if isMinimalStyle {
+                Capsule(style: .continuous)
+                    .fill(Color.white.opacity(isGlass ? 0.06 : 0.04))
             }
         }
     }
@@ -2112,6 +2121,8 @@ struct NotchIconButton: View {
     @Environment(\.notchGlassSurface) private var isGlass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
 
     /// The drawn circle, and the hit target around it.
     static let circleSize: CGFloat = 22
@@ -2121,27 +2132,24 @@ struct NotchIconButton: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(tint.opacity(isEnabled ? (hovering ? 1.0 : (isGlass ? 0.92 : 0.85)) : 0.3))
+                .foregroundStyle(tint.opacity(isEnabled ? (hovering ? 1.0 : (isMinimalStyle ? 0.68 : (isGlass ? 0.84 : 0.78))) : 0.3))
                 .frame(width: Self.circleSize, height: Self.circleSize)
-                .background(
-                    ZStack {
-                        if isGlass {
-                            Circle().fill(Color.black.opacity(isEnabled && hovering ? 0.34 : 0.18))
-                        }
+                .background {
+                    if isEnabled && hovering {
                         Circle()
-                            .fill(tint.opacity(isEnabled && hovering ? (isGlass ? 0.24 : 0.2) : (isGlass ? 0.12 : 0.08)))
-                    }
-                )
-                .overlay {
-                    if isGlass {
+                            .fill(tint.opacity(isGlass ? 0.18 : 0.14))
+                    } else if !isMinimalStyle {
                         Circle()
-                            .strokeBorder(
-                                hovering ? NotchGlassStyleTokens.iconHoverBorder : NotchGlassStyleTokens.iconIdleBorder,
-                                lineWidth: 0.6
-                            )
+                            .fill(tint.opacity(isGlass ? 0.07 : 0.05))
                     }
                 }
-                .scaleEffect(isEnabled && hovering && !reduceMotion ? 1.1 : 1.0)
+                .overlay {
+                    if !isMinimalStyle && isGlass && hovering && isEnabled {
+                        Circle()
+                            .strokeBorder(NotchGlassStyleTokens.iconHoverBorder, lineWidth: 0.5)
+                    }
+                }
+                .scaleEffect(isEnabled && hovering && !reduceMotion ? 1.06 : 1.0)
                 .frame(width: Self.hitSize, height: Self.hitSize)
                 .contentShape(Rectangle())
         }
@@ -2313,6 +2321,8 @@ struct QuitConfirmButton: View {
     @ObservedObject var confirmation: QuitConfirmation
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
     @State private var hovering = false
 
     static let tint = Color(red: 1.0, green: 0.4, blue: 0.4)
@@ -2351,10 +2361,10 @@ struct QuitConfirmButton: View {
                 } else {
                     Image(systemName: "power")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Self.tint.opacity(hovering ? 1.0 : 0.85))
+                        .foregroundStyle(Self.tint.opacity(hovering ? 1.0 : (isMinimalStyle ? 0.72 : 0.85)))
                         .frame(width: NotchIconButton.circleSize, height: NotchIconButton.circleSize)
-                        .background(Circle().fill(Self.tint.opacity(hovering ? 0.2 : 0.08)))
-                        .scaleEffect(hovering && !reduceMotion ? 1.1 : 1.0)
+                        .background(Circle().fill(Self.tint.opacity(hovering ? 0.18 : (isMinimalStyle ? 0.0 : 0.06))))
+                        .scaleEffect(hovering && !reduceMotion ? 1.06 : 1.0)
                         .transition(.opacity)
                 }
             }
@@ -5778,13 +5788,14 @@ private struct SessionCard: View {
         let needsAttention = (session.status == .waitingApproval && approvalQueueIndex != nil)
             || showsExternalCursorQuestion
             || showsQuestionWaitingRow
-        return VStack(alignment: .leading, spacing: 5) {
+        let promptPreview = SessionTextSanitizer.cleanedPreviewText(session.lastUserPrompt)
+        return VStack(alignment: .leading, spacing: 3.5) {
             HStack(alignment: .center, spacing: 7) {
                 if showStatusDot {
                     Circle()
                         .fill(dotColor)
                         .frame(width: 6.5, height: 6.5)
-                        .shadow(color: dotColor.opacity(0.7), radius: 2.5)
+                        .shadow(color: dotColor.opacity(0.65), radius: 2.5)
                 }
                 MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 16, animate: false)
                     .frame(width: 18)
@@ -5824,7 +5835,16 @@ private struct SessionCard: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(2)
             }
-            .frame(height: max(SessionCardHoverActionsView.fixedHeight, ceil(fontSize + 7)))
+            .frame(height: max(SessionCardHoverActionsView.fixedHeight, ceil(fontSize + 6)))
+            if let promptPreview {
+                Text(promptPreview)
+                    .font(.system(size: max(10.0, fontSize - 0.5), weight: .regular))
+                    .foregroundStyle(.white.opacity(isUnread ? 0.68 : 0.52))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.leading, showStatusDot ? 38.5 : 25)
+                    .padding(.trailing, 4)
+            }
             if needsAttention {
                 if session.status == .waitingApproval, let idx = approvalQueueIndex {
                     approvalBlock(queueIndex: idx)
@@ -5838,7 +5858,7 @@ private struct SessionCard: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6.5)
+        .padding(.vertical, 7)
         .background(cardBackground(cornerRadius: 9))
         .padding(.horizontal, 6)
     }
@@ -6511,6 +6531,8 @@ private struct SessionCard: View {
                     Self.unreadFrameColor.opacity(hovering ? 0.78 : 0.48),
                     lineWidth: 1.0
                 )
+            } else if isMinimalRow {
+                shape.strokeBorder(Color.white.opacity(hovering ? 0.12 : 0.03), lineWidth: 0.5)
             } else if isGlassSurface {
                 shape.strokeBorder(
                     hovering ? NotchGlassStyleTokens.cardHoverBorder : NotchGlassStyleTokens.cardIdleBorder,
