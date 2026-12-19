@@ -197,7 +197,7 @@ struct AtomSpriteView: View {
                     .resizable()
                     .interpolation(.none)
                     .aspectRatio(contentMode: .fit)
-                    .frame(width: size * 1.12, height: size * 1.12)
+                    .frame(width: size * 1.24, height: size * 1.24)
             }
             .frame(width: size, height: size)
         } else {

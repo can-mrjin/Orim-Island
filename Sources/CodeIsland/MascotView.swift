@@ -28,6 +28,7 @@ struct MascotView: View {
     var isCompleted: Bool = false
     @AppStorage(SettingsKey.mascotSpeed) private var speedPct = SettingsDefaults.mascotSpeed
     @AppStorage(SettingsKey.antigravitySkin) private var antigravitySkinRaw = SettingsDefaults.antigravitySkin
+    @AppStorage(SettingsKey.claudeSkin) private var claudeSkinRaw = SettingsDefaults.claudeSkin
     @ObservedObject private var animationGate = MascotAnimationGate.shared
 
     var body: some View {
@@ -96,7 +97,13 @@ struct MascotView: View {
             case "dsh":
                 DeepSeekView(status: status, size: size)
             default:
-                ClawdView(status: status, size: size, isCodingTool: Self.isCodingToolName(toolName), isCompleted: isCompleted)
+                ClawdView(
+                    status: status,
+                    size: size,
+                    isCodingTool: Self.isCodingToolName(toolName),
+                    isCompleted: isCompleted,
+                    style: ClawdStyle(storedValue: claudeSkinRaw)
+                )
             }
         }
         .environment(\.mascotSpeed, Double(speedPct) / 100.0)

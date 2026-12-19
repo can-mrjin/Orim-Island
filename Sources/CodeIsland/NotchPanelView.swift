@@ -5806,8 +5806,8 @@ private struct SessionCard: View {
                         .shadow(color: dotColor.opacity(0.65), radius: 2.5)
                 }
                 let isDone = isCompletion || appState.isSessionUnread(sessionId)
-                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 16, animate: session.effectiveDisplayStatus != .idle || isDone, toolName: session.currentTool, isCompleted: isDone)
-                    .frame(width: 18)
+                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 26, animate: session.effectiveDisplayStatus != .idle || isDone, toolName: session.currentTool, isCompleted: isDone)
+                    .frame(width: 28)
                 SessionIdentityLine(
                     session: session,
                     sessionId: sessionId,
@@ -5851,7 +5851,7 @@ private struct SessionCard: View {
                     .foregroundStyle(.white.opacity(isUnread ? 0.68 : 0.52))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .padding(.leading, showStatusDot ? 38.5 : 25)
+                    .padding(.leading, showStatusDot ? 48.5 : 35)
                     .padding(.trailing, 4)
             }
             if needsAttention {
@@ -5991,7 +5991,7 @@ private struct SessionCard: View {
     private func mascotColumn(topPadding: CGFloat) -> some View {
         let isDone = isCompletion || appState.isSessionUnread(sessionId)
         return VStack(spacing: 3) {
-            MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 32, animate: session.effectiveDisplayStatus != .idle || isDone, toolName: session.currentTool, isCompleted: isDone)
+            MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 44, animate: session.effectiveDisplayStatus != .idle || isDone, toolName: session.currentTool, isCompleted: isDone)
             if showAgentDetails && !session.subagents.isEmpty {
                 let sorted = session.subagents.values.sorted { $0.startTime < $1.startTime }
                 // Grid: 4 per row, 8px icons
@@ -6394,8 +6394,8 @@ private struct SessionCard: View {
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 let isDone = isCompletion || appState.isSessionUnread(sessionId)
-                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 18, animate: session.effectiveDisplayStatus != .idle || isDone, toolName: session.currentTool, isCompleted: isDone)
-                    .frame(width: 22)
+                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 26, animate: session.effectiveDisplayStatus != .idle || isDone, toolName: session.currentTool, isCompleted: isDone)
+                    .frame(width: 28)
                 Text(session.headline(showProjectName: showProjectName).text)
                     .font(.system(size: fontSize, weight: .bold, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.92))

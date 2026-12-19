@@ -1,12 +1,44 @@
 import SwiftUI
 
-/// Clawd — Claude mascot, adapted from clawd-on-desk SVG pixel art.
+/// Selectable Clawd personality/accessory style adapted from
+/// https://github.com/abderrahimghazali/clawd-pet (MIT License).
+enum ClawdStyle: String, CaseIterable, Identifiable {
+    case auto
+    case typing
+    case coding
+    case cool
+    case coffee
+    case king
+    case gaming
+
+    var id: String { rawValue }
+
+    init(storedValue: String?) {
+        self = storedValue.flatMap(ClawdStyle.init(rawValue:)) ?? .auto
+    }
+
+    var displayName: String {
+        switch self {
+        case .auto: return "智能"
+        case .typing: return "键盘打字"
+        case .coding: return "笔记本"
+        case .cool: return "墨镜酷哥"
+        case .coffee: return "端咖啡"
+        case .king: return "王冠大佬"
+        case .gaming: return "游戏手柄"
+        }
+    }
+}
+
+/// Clawd — Claude mascot, adapted from clawd-on-desk SVG pixel art &
+/// abderrahimghazali/clawd-pet (MIT).
 /// Renders SVG rects proportionally via Canvas + TimelineView animations.
 struct ClawdView: View {
     let status: MascotAgentStatus
     var size: CGFloat = 27
     var isCodingTool: Bool = false
     var isCompleted: Bool = false
+    var style: ClawdStyle = .auto
 
     // Colors from clawd-on-desk & abderrahimghazali/clawd-pet (MIT)
     private static let bodyC        = Color(red: 0.871, green: 0.533, blue: 0.427) // #DE886D
@@ -32,27 +64,49 @@ struct ClawdView: View {
 
     var body: some View {
         ZStack {
-            switch status {
-            case .idle:
-                if isCompleted {
-                    clappingScene
-                } else {
+            switch style {
+            case .cool:
+                coolScene
+            case .coffee:
+                coffeeScene
+            case .king:
+                kingScene
+            case .gaming:
+                gamingScene
+            case .typing:
+                if status == .idle && !isCompleted {
                     sleepScene
-                }
-            case .processing:
-                thinkingScene
-            case .running:
-                if isCodingTool {
-                    codingScene
                 } else {
                     workScene
                 }
-            case .waitingApproval, .waitingQuestion:
-                approvalScene
+            case .coding:
+                if status == .idle && !isCompleted {
+                    sleepScene
+                } else {
+                    codingScene
+                }
+            case .auto:
+                switch status {
+                case .idle:
+                    if isCompleted {
+                        clappingScene
+                    } else {
+                        sleepScene
+                    }
+                case .processing:
+                    thinkingScene
+                case .running:
+                    if isCodingTool {
+                        codingScene
+                    } else {
+                        workScene
+                    }
+                case .waitingApproval, .waitingQuestion:
+                    approvalScene
+                }
             }
         }
         .frame(width: size, height: size)
-        .clipped()
     }
 
     /// Legacy shim from before MascotTimeline existed — same behavior (#225),
@@ -171,7 +225,7 @@ struct ClawdView: View {
         let z3 = zState(delay: -2.0)
 
         return Canvas { c, sz in
-            let v = V(sz, svgW: 26, svgH: 23, svgX0: -1.0, svgY0: -7.0)
+            let v = V(sz, svgW: 20, svgH: 16, svgX0: 0.0, svgY0: 0.0)
 
             // Shadow
             let shW = 9.0 * (1.0 + 0.08 * CGFloat(breatheP))
@@ -266,6 +320,127 @@ struct ClawdView: View {
     }
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // Extra selectable Clawd styles (abderrahimghazali/clawd-pet, MIT)
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    private var coolScene: some View {
+        gatedTimeline(every: 0.08, staticTime: 0.4) { t in
+            let bob = CGFloat(sin(t * 2 * .pi / 2.2) * 0.35)
+            let shineX = CGFloat(4.0 + 3.0 * ((t.truncatingRemainder(dividingBy: 2.8)) / 2.8))
+            Canvas { c, sz in
+                let v = V(sz, svgW: 16, svgH: 12, svgX0: -0.5, svgY0: 4.5)
+                c.fill(Path(v.r(3, 15, 9, 1)), with: .color(.black.opacity(0.45)))
+                for x: CGFloat in [3, 5, 9, 11] {
+                    c.fill(Path(v.r(x, 13, 1, 2)), with: .color(Self.bodyC))
+                }
+                c.fill(Path(v.r(2, 6, 11, 7, dy: bob)), with: .color(Self.bodyC))
+                c.fill(Path(v.r(0, 9, 2, 2, dy: bob)), with: .color(Self.bodyC))
+                c.fill(Path(v.r(13, 9, 2, 2, dy: bob)), with: .color(Self.bodyC))
+                // Pixel sunglasses
+                c.fill(Path(v.r(1, 7, 13, 1, dy: bob)), with: .color(Color(white: 0.07)))
+                c.fill(Path(v.r(3, 7, 4, 2, dy: bob)), with: .color(Color(white: 0.07)))
+                c.fill(Path(v.r(9, 7, 4, 2, dy: bob)), with: .color(Color(white: 0.07)))
+                if shineX < 6.5 {
+                    c.fill(Path(v.r(shineX, 7, 1, 1, dy: bob)), with: .color(.white.opacity(0.85)))
+                }
+                if shineX + 6 < 12.5 {
+                    c.fill(Path(v.r(shineX + 6, 7, 1, 1, dy: bob)), with: .color(.white.opacity(0.85)))
+                }
+            }
+        }
+    }
+
+    private func coffeeSteam(t: Double, delay: Double) -> (Double, CGFloat) {
+        var p = ((t - delay).truncatingRemainder(dividingBy: 2.0)) / 2.0
+        if p < 0 { p += 1 }
+        return (0.75 * (1.0 - p), CGFloat(-3.0 * p))
+    }
+
+    private var coffeeScene: some View {
+        gatedTimeline(every: 0.08, staticTime: 0.5) { t in
+            let bob = CGFloat(sin(t * 2 * .pi / 2.6) * 0.3)
+            let s1 = coffeeSteam(t: t, delay: 0.0)
+            let s2 = coffeeSteam(t: t, delay: 0.7)
+            let s3 = coffeeSteam(t: t, delay: 1.3)
+            Canvas { c, sz in
+                let v = V(sz, svgW: 18, svgH: 14, svgX0: -0.5, svgY0: 2.5)
+                c.fill(Path(v.r(3, 15, 9, 1)), with: .color(.black.opacity(0.45)))
+                // Steam wisps
+                c.fill(Path(v.r(14, 5 + s1.1, 1, 2)), with: .color(.white.opacity(s1.0)))
+                c.fill(Path(v.r(15, 4 + s2.1, 1, 2)), with: .color(.white.opacity(s2.0)))
+                c.fill(Path(v.r(16, 5 + s3.1, 1, 2)), with: .color(.white.opacity(s3.0)))
+                for x: CGFloat in [3, 5, 9, 11] {
+                    c.fill(Path(v.r(x, 13, 1, 2)), with: .color(Self.bodyC))
+                }
+                c.fill(Path(v.r(2, 6, 11, 7, dy: bob)), with: .color(Self.bodyC))
+                c.fill(Path(v.r(0, 9, 2, 2, dy: bob)), with: .color(Self.bodyC))
+                c.fill(Path(v.r(13, 9, 2, 2, dy: bob)), with: .color(Self.bodyC))
+                c.fill(Path(v.r(4, 8, 1, 2, dy: bob)), with: .color(Self.eyeC))
+                c.fill(Path(v.r(10, 8, 1, 2, dy: bob)), with: .color(Self.eyeC))
+                // Coffee mug
+                c.fill(Path(v.r(14, 8, 3, 4, dy: bob)), with: .color(Color(red: 0.90, green: 0.88, blue: 0.84)))
+                c.fill(Path(v.r(17, 9, 1, 2, dy: bob)), with: .color(Color(red: 0.78, green: 0.74, blue: 0.70)))
+            }
+        }
+    }
+
+    private var kingScene: some View {
+        gatedTimeline(every: 0.08, staticTime: 0.3) { t in
+            let bob = CGFloat(sin(t * 2 * .pi / 2.2) * 0.35)
+            let gold = Color(red: 1.0, green: 0.84, blue: 0.0)
+            Canvas { c, sz in
+                let v = V(sz, svgW: 16, svgH: 15.5, svgX0: -0.5, svgY0: 0.5)
+                c.fill(Path(v.r(3, 15, 9, 1)), with: .color(.black.opacity(0.45)))
+                for x: CGFloat in [3, 5, 9, 11] {
+                    c.fill(Path(v.r(x, 13, 1, 2)), with: .color(Self.bodyC))
+                }
+                c.fill(Path(v.r(2, 6, 11, 7, dy: bob)), with: .color(Self.bodyC))
+                c.fill(Path(v.r(0, 9, 2, 2, dy: bob)), with: .color(Self.bodyC))
+                c.fill(Path(v.r(13, 9, 2, 2, dy: bob)), with: .color(Self.bodyC))
+                c.fill(Path(v.r(4, 8, 1, 2, dy: bob)), with: .color(Self.eyeC))
+                c.fill(Path(v.r(10, 8, 1, 2, dy: bob)), with: .color(Self.eyeC))
+                // Golden crown with jewels
+                c.fill(Path(v.r(3, 4, 9, 2, dy: bob)), with: .color(gold))
+                c.fill(Path(v.r(3, 2, 2, 2, dy: bob)), with: .color(gold))
+                c.fill(Path(v.r(6, 1, 3, 3, dy: bob)), with: .color(gold))
+                c.fill(Path(v.r(10, 2, 2, 2, dy: bob)), with: .color(gold))
+                c.fill(Path(v.r(7, 2, 1, 1, dy: bob)), with: .color(Color(red: 1.0, green: 0.27, blue: 0.27)))
+                c.fill(Path(v.r(4, 3, 1, 1, dy: bob)), with: .color(Color(red: 0.27, green: 0.53, blue: 1.0)))
+                c.fill(Path(v.r(10, 3, 1, 1, dy: bob)), with: .color(Color(red: 0.27, green: 0.80, blue: 0.27)))
+            }
+        }
+    }
+
+    private var gamingScene: some View {
+        gatedTimeline(every: 0.06, staticTime: 0.25) { t in
+            let bob = CGFloat(sin(t * 2 * .pi / 0.5) * 0.4)
+            let glow = 0.14 + 0.18 * (0.5 + 0.5 * sin(t * 7.0))
+            let btnHit = sin(t * 14.0) > 0
+            Canvas { c, sz in
+                let v = V(sz, svgW: 16, svgH: 12, svgX0: -0.5, svgY0: 4.5)
+                c.fill(Path(v.r(3, 15, 9, 1)), with: .color(.black.opacity(0.45)))
+                for x: CGFloat in [3, 5, 9, 11] {
+                    c.fill(Path(v.r(x, 13, 1, 2)), with: .color(Self.bodyC))
+                }
+                c.fill(Path(v.r(2, 6, 11, 7, dy: bob)), with: .color(Self.bodyC))
+                c.fill(Path(v.r(0, 10, 2, 2, dy: bob)), with: .color(Self.bodyC))
+                c.fill(Path(v.r(13, 10, 2, 2, dy: bob)), with: .color(Self.bodyC))
+                // Green screen glow on face
+                c.fill(Path(v.r(4, 8, 7, 3, dy: bob)), with: .color(Color.green.opacity(glow)))
+                c.fill(Path(v.r(4, 8, 1, 2, dy: bob)), with: .color(Self.eyeC))
+                c.fill(Path(v.r(10, 8, 1, 2, dy: bob)), with: .color(Self.eyeC))
+                // Gamepad
+                c.fill(Path(v.r(4, 12, 7, 3, dy: bob * 0.5)), with: .color(Color(white: 0.27)))
+                c.fill(Path(v.r(3, 13, 2, 1.2, dy: bob * 0.5)), with: .color(Color(white: 0.27)))
+                c.fill(Path(v.r(10, 13, 2, 1.2, dy: bob * 0.5)), with: .color(Color(white: 0.27)))
+                c.fill(Path(v.r(4.5, 13, 0.6, 1.0, dy: bob * 0.5)), with: .color(Color(white: 0.12)))
+                c.fill(Path(v.r(4.0, 13.25, 1.6, 0.5, dy: bob * 0.5)), with: .color(Color(white: 0.12)))
+                c.fill(Path(v.r(9.0, 12.5, 0.7, 0.7, dy: bob * 0.5)), with: .color(btnHit ? .white : Color(red: 1.0, green: 0.27, blue: 0.27)))
+                c.fill(Path(v.r(10.0, 13.1, 0.7, 0.7, dy: bob * 0.5)), with: .color(btnHit ? Color(red: 0.27, green: 0.53, blue: 1.0) : .white))
+            }
+        }
+    }
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     // WORK — adapted from abderrahimghazali/clawd-pet `clawd-working-typing.svg` (MIT)
     // Exact integer pixel grid: keyboard + alternating taps + flashing keys +
     // reading eyes with blink + floating colored code glyphs (`<` `/` `>`).
@@ -331,8 +506,8 @@ struct ClawdView: View {
         let c3 = codeGlyphState(t: t, delay: -1.6)
 
         return Canvas { c, sz in
-            // Frame tuned so Clawd + keyboard + floating glyphs sit centered & crisp
-            let v = V(sz, svgW: 28, svgH: 18, svgX0: -6.5, svgY0: -0.5)
+            // Tight viewport so Clawd sits bold and crisp even at 20–26pt
+            let v = V(sz, svgW: 20, svgH: 15, svgX0: -2.5, svgY0: 2.0)
 
             // 1. Ground shadow
             c.fill(Path(v.r(-1, 16, 17, 1)), with: .color(.black.opacity(0.45)))
@@ -423,7 +598,7 @@ struct ClawdView: View {
         let b3 = bracketState(delay: 2.0)
 
         return Canvas { c, sz in
-            let v = V(sz, svgW: 26, svgH: 20, svgX0: -4.0, svgY0: -3.0)
+            let v = V(sz, svgW: 21, svgH: 15, svgX0: -1.0, svgY0: 2.0)
 
             // Shadow
             c.fill(Path(v.r(3, 15, 9, 1)), with: .color(.black.opacity(0.45)))
@@ -516,7 +691,7 @@ struct ClawdView: View {
         let d3 = dotP >= 0.65 && dotP <= 0.90
 
         return Canvas { c, sz in
-            let v = V(sz, svgW: 27, svgH: 27, svgX0: -1.0, svgY0: -11.0)
+            let v = V(sz, svgW: 22, svgH: 20, svgX0: 0.0, svgY0: -4.0)
 
             // Shadow
             c.fill(Path(v.r(3, 15, 9, 1)), with: .color(.black.opacity(0.45)))
@@ -598,7 +773,7 @@ struct ClawdView: View {
         let noOp = 0.35 + 0.65 * (1.0 - optP)
 
         return Canvas { c, sz in
-            let v = V(sz, svgW: 29, svgH: 25, svgX0: -1.0, svgY0: -8.5)
+            let v = V(sz, svgW: 24, svgH: 19, svgX0: 0.0, svgY0: -3.0)
 
             // Shadow
             c.fill(Path(v.r(3, 15, 9, 1)), with: .color(.black.opacity(0.45)))
