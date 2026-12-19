@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Increments the beta prerelease suffix in Resources/Info.plist:
+# Increments the beta prerelease suffix in Resources/Info.plist and syncs
+# windows/Directory.Build.props:
 #   1.0.3-beta.1 -> 1.0.3-beta.2
 #   1.0.2        -> 1.0.3-beta.1
 #
@@ -9,6 +10,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PLIST="$REPO_ROOT/Resources/Info.plist"
+WIN_PROPS="$REPO_ROOT/windows/Directory.Build.props"
 
 CURRENT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST")"
 NEXT="${1:-}"
@@ -29,4 +31,8 @@ fi
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $NEXT" "$PLIST"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $NEXT" "$PLIST"
 
-echo "Bumped version: $CURRENT -> $NEXT"
+if [[ -f "$WIN_PROPS" ]]; then
+    VERSION_NEXT="$NEXT" /usr/bin/perl -i -pe 's|<Version>[^<]*</Version>|<Version>$ENV{VERSION_NEXT}</Version>|g' "$WIN_PROPS"
+fi
+
+echo "Bumped version: $CURRENT -> $NEXT (macOS Info.plist + Windows Directory.Build.props)"

@@ -190,6 +190,68 @@ jobs:
               --generate-notes
           fi
 
+      - name: Update Sparkle appcast.xml
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        env:
+          SPARKLE_ED_PRIVATE_KEY: ${{ secrets.SPARKLE_ED_PRIVATE_KEY }}
+          DMG_PATH: .build/Orim-Island.dmg
+        run: |
+          if [ -z "${SPARKLE_ED_PRIVATE_KEY}" ]; then
+            echo "::notice::SPARKLE_ED_PRIVATE_KEY secret not configured; skipping appcast.xml update."
+            exit 0
+          fi
+
+          if ! /usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' Resources/Info.plist >/dev/null 2>&1; then
+            echo "::warning::Resources/Info.plist is missing SUPublicEDKey; clients cannot verify Sparkle EdDSA signatures until it is added."
+          fi
+
+          # Preserve the built DMG & update script from the tagged checkout, then
+          # commit appcast.xml onto main so SUFeedURL serves it to all clients.
+          TMP_DMG="$(mktemp "${TMPDIR:-/tmp}/orim-island-dmg.XXXXXX")"
+          TMP_SCRIPT="$(mktemp "${TMPDIR:-/tmp}/update-appcast.XXXXXX")"
+          trap 'rm -f "$TMP_DMG" "$TMP_SCRIPT"' EXIT
+          cp "$DMG_PATH" "$TMP_DMG"
+          cp scripts/update-appcast.sh "$TMP_SCRIPT"
+          chmod +x "$TMP_SCRIPT"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          git checkout -B appcast-update origin/main
+
+          if [ -f appcast.xml ] && /usr/bin/grep -Fq "<sparkle:version>${VERSION}</sparkle:version>" appcast.xml; then
+            echo "appcast.xml already contains ${VERSION}; skipping."
+            exit 0
+          fi
+
+          # Point update-appcast.sh at the repo root while signing the preserved DMG.
+          # Copy script back into scripts/ temporarily only if needed; here reuse repo copy if identical.
+          if [ -f scripts/update-appcast.sh ] && /usr/bin/grep -q "SPARKLE_ED_PRIVATE_KEY" scripts/update-appcast.sh; then
+            ./scripts/update-appcast.sh "$VERSION" "$TMP_DMG"
+          else
+            cp "$TMP_SCRIPT" scripts/update-appcast.sh
+            chmod +x scripts/update-appcast.sh
+            ./scripts/update-appcast.sh "$VERSION" "$TMP_DMG"
+            git checkout -- scripts/update-appcast.sh
+          fi
+
+          python3 -c 'import xml.etree.ElementTree as ET; ET.parse("appcast.xml"); print("appcast.xml valid XML")'
+          git add appcast.xml
+          git commit -m "chore(release): update appcast.xml for v${VERSION} [skip ci]"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              echo "Pushed appcast.xml update for v${VERSION} to main."
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "::warning::Failed to push appcast.xml after 3 attempts."
+              exit 1
+            fi
+            git fetch origin main
+            git rebase origin/main
+          done
+
   publish-windows:
     # Run inside the same tag workflow because releases created with GITHUB_TOKEN
     # do not trigger `on: release: types: [published]` in release.yml.
