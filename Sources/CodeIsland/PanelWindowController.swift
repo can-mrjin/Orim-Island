@@ -982,7 +982,8 @@ class PanelWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        if settings.hideWhenNoSession && appState.activeSessionCount == 0 {
+        let keepForUnread = settings.keepVisibleWhenUnread && appState.unreadSessionCount > 0
+        if settings.hideWhenNoSession && appState.activeSessionCount == 0 && !keepForUnread {
             let revealForInteraction = Self.shouldRevealAutoHiddenPanel(
                 isExpanded: appState.surface.isExpanded,
                 hasPendingAutoHide: autoHideAfterCollapseWork != nil
@@ -1220,7 +1221,8 @@ class PanelWindowController: NSObject, NSWindowDelegate {
                 postCollapseHoverCooldownUntil = CACurrentMediaTime() + 0.55
             }
             let settings = SettingsManager.shared
-            if settings.hideWhenNoSession && appState.activeSessionCount == 0 {
+            let keepForUnread = settings.keepVisibleWhenUnread && appState.unreadSessionCount > 0
+            if settings.hideWhenNoSession && appState.activeSessionCount == 0 && !keepForUnread {
                 autoHideAfterCollapseWork?.cancel()
                 let work = DispatchWorkItem { [weak self] in
                     guard let self else { return }

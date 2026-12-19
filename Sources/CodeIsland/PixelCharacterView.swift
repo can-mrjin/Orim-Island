@@ -220,12 +220,12 @@ struct ClawdView: View {
     }
 
     private func clappingCanvas(t: Double) -> some View {
-        let phase = t.truncatingRemainder(dividingBy: 0.4) / 0.4
+        let phase = t.truncatingRemainder(dividingBy: 0.45) / 0.45
         let wave = sin(phase * .pi)
-        let bob = CGFloat(-1.0 * wave)
-        let armL = CGFloat(-20.0 + 40.0 * wave)
-        let armR = CGFloat(20.0 - 40.0 * wave)
-        let sparkOp = (phase > 0.35 && phase < 0.65) ? 1.0 : 0.0
+        let bob = CGFloat(-1.6 * wave)
+        let armL = CGFloat(55.0 - 95.0 * wave)
+        let armR = CGFloat(-55.0 + 95.0 * wave)
+        let sparkOp = 0.35 + 0.65 * wave
 
         let blP = t.truncatingRemainder(dividingBy: 3.0) / 3.0
         let eyeScaleY: CGFloat = {
@@ -235,27 +235,26 @@ struct ClawdView: View {
         }()
 
         return Canvas { c, sz in
-            let v = V(sz, svgW: 17, svgH: 13, svgX0: -1.0, svgY0: 3.5)
+            let v = V(sz, svgW: 19, svgH: 17, svgX0: -2.0, svgY0: 0.0)
 
             // Shadow
             c.fill(Path(v.r(3, 15, 9, 1)), with: .color(.black.opacity(0.45)))
 
-            // Gold clap sparks above head
-            if sparkOp > 0.01 {
-                let col = Self.clapGold.opacity(sparkOp)
-                c.fill(Path(v.r(6, 7, 1, 1)), with: .color(col))
-                c.fill(Path(v.r(8, 6, 1, 1)), with: .color(col))
-                c.fill(Path(v.r(7, 5, 1, 1)), with: .color(col))
-            }
+            // Bright gold celebration sparks floating clearly above head
+            let sparkCol = Self.clapGold.opacity(sparkOp)
+            let sOff = CGFloat(-0.6 * wave)
+            c.fill(Path(v.r(7, 1.5 + sOff, 1.4, 2.6)), with: .color(sparkCol))
+            c.fill(Path(v.r(4.0, 2.6 + sOff, 1.5, 1.5)), with: .color(sparkCol))
+            c.fill(Path(v.r(9.8, 2.6 + sOff, 1.5, 1.5)), with: .color(sparkCol))
 
             // Body
             for x: CGFloat in [3, 5, 9, 11] {
                 c.fill(Path(v.r(x, 13, 1, 2, dy: bob)), with: .color(Self.bodyC))
             }
             c.fill(Path(v.r(2, 6, 11, 7, dy: bob)), with: .color(Self.bodyC))
-            c.fill(armPath(v, x: 0, y: 9, w: 2, h: 2, pivotX: 1, pivotY: 10, angle: armL, dy: bob),
+            c.fill(armPath(v, x: 0, y: 9, w: 2, h: 2, pivotX: 2, pivotY: 10, angle: armL, dy: bob),
                    with: .color(Self.bodyC))
-            c.fill(armPath(v, x: 13, y: 9, w: 2, h: 2, pivotX: 14, pivotY: 10, angle: armR, dy: bob),
+            c.fill(armPath(v, x: 13, y: 9, w: 2, h: 2, pivotX: 13, pivotY: 10, angle: armR, dy: bob),
                    with: .color(Self.bodyC))
 
             // Eyes

@@ -229,6 +229,7 @@ struct NotchPanelView: View {
     @AppStorage(SettingsKey.showAgentDetails) private var showAgentDetails = SettingsDefaults.showAgentDetails
     @AppStorage(SettingsKey.smartSuppress) private var smartSuppress = SettingsDefaults.smartSuppress
     @AppStorage(SettingsKey.hideWhenNoSession) private var hideWhenNoSession = SettingsDefaults.hideWhenNoSession
+    @AppStorage(SettingsKey.keepVisibleWhenUnread) private var keepVisibleWhenUnread = SettingsDefaults.keepVisibleWhenUnread
     @AppStorage(SettingsKey.showToolStatus) private var showToolStatus = SettingsDefaults.showToolStatus
     @AppStorage(SettingsKey.collapsedWidthScale) private var collapsedWidthScale = SettingsDefaults.collapsedWidthScale
     @AppStorage(SettingsKey.expandedPanelWidth) private var expandedPanelWidthSetting = SettingsDefaults.expandedPanelWidth
@@ -287,7 +288,8 @@ struct NotchPanelView: View {
     /// notch (`notchW`, shoulder 0) instead of flashing a wide collapsed bar before
     /// expanding or leaving an empty black pill behind before ordering out.
     private var isAutoHiddenAtNotch: Bool {
-        hideWhenNoSession && appState.activeSessionCount == 0
+        let keepForUnread = keepVisibleWhenUnread && appState.unreadSessionCount > 0
+        return hideWhenNoSession && appState.activeSessionCount == 0 && !keepForUnread
     }
     /// First launch / no-session state should still render a visible marker so the app
     /// doesn't disappear completely behind the physical notch.
@@ -2170,6 +2172,8 @@ private struct ExpandedHeaderControls: View {
     @StateObject private var quit = QuitConfirmation()
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
 
     /// Only where it can act: an approval, question or completion card has
     /// nothing to remove, and a greyed-out trash can there only raised the
@@ -2186,7 +2190,7 @@ private struct ExpandedHeaderControls: View {
     var body: some View {
         // 4pt between 24pt hit targets keeps the 6pt gap between the circles.
         HStack(spacing: 4) {
-            if appState.surface == .sessionList && appState.unreadSessionCount > 0 {
+            if !isMinimalStyle && appState.surface == .sessionList && appState.unreadSessionCount > 0 {
                 NotchIconButton(
                     icon: "checkmark.circle",
                     tint: Color(red: 0.28, green: 0.80, blue: 1.0),
@@ -2196,7 +2200,7 @@ private struct ExpandedHeaderControls: View {
                 }
                 .transition(.opacity)
             }
-            if showsArchivedToggle {
+            if !isMinimalStyle && showsArchivedToggle {
                 let count = appState.archivedSessionCount
                 let tooltip = count > 0
                     ? "\(l10n["hub_show_archived"]) (\(count))"
@@ -2211,7 +2215,7 @@ private struct ExpandedHeaderControls: View {
                 .accessibilityIdentifier("toggleArchivedSessions")
                 .transition(.opacity)
             }
-            if appState.surface == .sessionList {
+            if !isMinimalStyle && appState.surface == .sessionList {
                 NotchIconButton(
                     icon: "magnifyingglass",
                     tint: (appState.hubSearchExpanded || !appState.hubSearchQuery.isEmpty) ? Color(red: 0.38, green: 0.84, blue: 1.0) : .white,
@@ -2225,7 +2229,7 @@ private struct ExpandedHeaderControls: View {
                     }
                 }
             }
-            if showsRemoveIdle {
+            if !isMinimalStyle && showsRemoveIdle {
                 // Tinted like the banner while it is up; a second click puts it away.
                 NotchIconButton(icon: "trash",
                                 tint: appState.pendingIdleSessionRemoval != nil ? IdleSessionRemovalBanner.tint : .white,
@@ -2242,7 +2246,9 @@ private struct ExpandedHeaderControls: View {
             NotchIconButton(icon: "gearshape", tooltip: l10n["settings"]) {
                 SettingsWindowController.shared.show()
             }
-            QuitConfirmButton(confirmation: quit)
+            if !isMinimalStyle {
+                QuitConfirmButton(confirmation: quit)
+            }
         }
         // The pill is wider than the icon: the other buttons slide over to
         // make room, or with Reduce Motion simply move.

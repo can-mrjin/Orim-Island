@@ -84,6 +84,7 @@ enum SettingsKey {
     // General - Behavior
     static let hideInFullscreen = "hideInFullscreen"
     static let hideWhenNoSession = "hideWhenNoSession"
+    static let keepVisibleWhenUnread = "keepVisibleWhenUnread"
     static let showMenuBarIcon = "showMenuBarIcon"
     static let smartSuppress = "smartSuppress"
     static let collapseOnMouseLeave = "collapseOnMouseLeave"
@@ -245,6 +246,7 @@ struct SettingsDefaults {
     static let panelHorizontalOffset = 0.0
     static let hideInFullscreen = true
     static let hideWhenNoSession = false
+    static let keepVisibleWhenUnread = true
     static let showMenuBarIcon = true
     static let smartSuppress = false
     static let collapseOnMouseLeave = true
@@ -386,6 +388,7 @@ class SettingsManager {
             SettingsKey.panelHorizontalOffset: SettingsDefaults.panelHorizontalOffset,
             SettingsKey.hideInFullscreen: SettingsDefaults.hideInFullscreen,
             SettingsKey.hideWhenNoSession: SettingsDefaults.hideWhenNoSession,
+            SettingsKey.keepVisibleWhenUnread: SettingsDefaults.keepVisibleWhenUnread,
             SettingsKey.showMenuBarIcon: SettingsDefaults.showMenuBarIcon,
             SettingsKey.smartSuppress: SettingsDefaults.smartSuppress,
             SettingsKey.collapseOnMouseLeave: SettingsDefaults.collapseOnMouseLeave,
@@ -606,6 +609,15 @@ class SettingsManager {
     var hideWhenNoSession: Bool {
         get { defaults.bool(forKey: SettingsKey.hideWhenNoSession) }
         set { defaults.set(newValue, forKey: SettingsKey.hideWhenNoSession) }
+    }
+    var keepVisibleWhenUnread: Bool {
+        get {
+            guard defaults.object(forKey: SettingsKey.keepVisibleWhenUnread) != nil else {
+                return SettingsDefaults.keepVisibleWhenUnread
+            }
+            return defaults.bool(forKey: SettingsKey.keepVisibleWhenUnread)
+        }
+        set { defaults.set(newValue, forKey: SettingsKey.keepVisibleWhenUnread) }
     }
 
     var showMenuBarIcon: Bool {
