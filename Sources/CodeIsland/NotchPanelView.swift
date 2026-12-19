@@ -1143,7 +1143,7 @@ private struct CompactLeftWing: View {
                         ExpandedHeaderFilterStrip(appState: appState)
                             .padding(.leading, 4)
                     }
-                } else {
+                } else if !isMinimalStyle {
                     AppLogoView(size: 22, showBackground: false)
                         .padding(.leading, 4)
                 }
