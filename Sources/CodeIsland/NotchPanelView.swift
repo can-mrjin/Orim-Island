@@ -1139,8 +1139,10 @@ private struct CompactLeftWing: View {
         HStack(spacing: 6) {
             if expanded {
                 if appState.surface == .sessionList {
-                    ExpandedHeaderFilterStrip(appState: appState)
-                        .padding(.leading, 4)
+                    if !isMinimalStyle {
+                        ExpandedHeaderFilterStrip(appState: appState)
+                            .padding(.leading, 4)
+                    }
                 } else {
                     AppLogoView(size: 22, showBackground: false)
                         .padding(.leading, 4)

@@ -118,10 +118,52 @@ private enum AtomSpriteCache {
         }
         guard !frames.isEmpty else { return nil }
 
-        let durationsSec = meta.durations.prefix(frames.count).map { max(0.03, Double($0) / 1000.0) }
+        // Auto-trim shared transparent margins across frames so every skin
+        // fills its notch/card slot sharply instead of appearing tiny.
+        let tightFrames = trimTransparentMargins(frames: frames, width: meta.w, height: meta.h)
+
+        let durationsSec = meta.durations.prefix(tightFrames.count).map { max(0.03, Double($0) / 1000.0) }
         let loopStart = meta.loop.flatMap { $0.count >= 2 ? $0[0] : nil } ?? 0
-        let loopEnd = meta.loop.flatMap { $0.count >= 2 ? $0[1] : nil } ?? (frames.count - 1)
-        return AtomSpriteSheet(frames: frames, durationsSec: durationsSec, loopStart: loopStart, loopEnd: loopEnd)
+        let loopEnd = meta.loop.flatMap { $0.count >= 2 ? $0[1] : nil } ?? (tightFrames.count - 1)
+        return AtomSpriteSheet(frames: tightFrames, durationsSec: durationsSec, loopStart: loopStart, loopEnd: loopEnd)
+    }
+
+    private static func trimTransparentMargins(frames: [CGImage], width: Int, height: Int) -> [CGImage] {
+        var minX = width
+        var minY = height
+        var maxX = -1
+        var maxY = -1
+
+        // Sample up to 12 evenly spaced frames to compute the union content box quickly.
+        let step = max(1, frames.count / 12)
+        for idx in stride(from: 0, to: frames.count, by: step) {
+            let img = frames[idx]
+            guard let data = img.dataProvider?.data,
+                  let ptr = CFDataGetBytePtr(data) else { continue }
+            let bpp = img.bitsPerPixel / 8
+            guard bpp >= 4 else { continue }
+            let bpr = img.bytesPerRow
+            for y in 0..<img.height {
+                let rowBase = y * bpr
+                for x in 0..<img.width {
+                    if ptr[rowBase + x * bpp + (bpp - 1)] > 16 {
+                        if x < minX { minX = x }
+                        if x > maxX { maxX = x }
+                        if y < minY { minY = y }
+                        if y > maxY { maxY = y }
+                    }
+                }
+            }
+        }
+
+        guard maxX >= minX, maxY >= minY else { return frames }
+        let pad = 2
+        let x0 = max(0, minX - pad)
+        let y0 = max(0, minY - pad)
+        let x1 = min(width - 1, maxX + pad)
+        let y1 = min(height - 1, maxY + pad)
+        let cropRect = CGRect(x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1)
+        return frames.compactMap { $0.cropping(to: cropRect) }
     }
 }
 
@@ -155,7 +197,7 @@ struct AtomSpriteView: View {
                     .resizable()
                     .interpolation(.none)
                     .aspectRatio(contentMode: .fit)
-                    .frame(width: size * 1.18, height: size * 1.18)
+                    .frame(width: size * 1.12, height: size * 1.12)
             }
             .frame(width: size, height: size)
         } else {
