@@ -43,6 +43,8 @@
 	<true/>
 	<key>SUFeedURL</key>
 	<string>https://raw.githubusercontent.com/can-mrjin/Orim-Island/main/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>qDfZZKefgfUzFdUbF5R56DFfOqdTIuDV/nPO3sGsuss=</string>
 	<key>SUScheduledCheckInterval</key>
 	<integer>14400</integer>
 </dict>
