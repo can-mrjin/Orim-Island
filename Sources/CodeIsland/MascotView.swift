@@ -22,7 +22,13 @@ struct MascotView: View {
     /// Set to `false` on idle/historical cards in the expanded list so completed
     /// sessions don't spawn concurrent sleeping Canvas clocks.
     var animate: Bool = true
+    /// Optional active tool name (used by Clawd to pick coding laptop vs typing scene).
+    var toolName: String? = nil
+    /// Set to `true` for completed/unread idle cards so Clawd celebrates instead of sleeping.
+    var isCompleted: Bool = false
     @AppStorage(SettingsKey.mascotSpeed) private var speedPct = SettingsDefaults.mascotSpeed
+    @AppStorage(SettingsKey.antigravitySkin) private var antigravitySkinRaw = SettingsDefaults.antigravitySkin
+    @AppStorage(SettingsKey.claudeSkin) private var claudeSkinRaw = SettingsDefaults.claudeSkin
     @ObservedObject private var animationGate = MascotAnimationGate.shared
 
     var body: some View {
@@ -34,8 +40,13 @@ struct MascotView: View {
             case "grok":
                 GrokView(status: status, size: size)
             case "gemini", "google-antigravity":
-                // Google Antigravity is Gemini-based — reuse the Gemini mascot.
-                GeminiView(status: status, size: size)
+                // Google Antigravity / Gemini — supports selectable Atom sprite skins (MIT).
+                let atomSkin = AtomSkin(storedValue: antigravitySkinRaw)
+                if atomSkin.isSpriteSkin {
+                    AtomSpriteView(skin: atomSkin, status: status, size: size, isCompleted: isCompleted)
+                } else {
+                    GeminiView(status: status, size: size)
+                }
             case "cursor", "cursor-cli":
                 CursorView(status: status, size: size)
             case "trae", "traecn", "traecli":
@@ -59,7 +70,12 @@ struct MascotView: View {
             case "qwen":
                 QwenView(status: status, size: size)
             case "antigravity":
-                AntiGravityView(status: status, size: size)
+                let atomSkin = AtomSkin(storedValue: antigravitySkinRaw)
+                if atomSkin.isSpriteSkin {
+                    AtomSpriteView(skin: atomSkin, status: status, size: size, isCompleted: isCompleted)
+                } else {
+                    AntiGravityView(status: status, size: size)
+                }
             case "workbuddy":
                 WorkBuddyView(status: status, size: size)
             case "hermes":
@@ -81,11 +97,30 @@ struct MascotView: View {
             case "dsh":
                 DeepSeekView(status: status, size: size)
             default:
-                ClawdView(status: status, size: size)
+                ClawdView(
+                    status: status,
+                    size: size,
+                    isCodingTool: Self.isCodingToolName(toolName),
+                    isCompleted: isCompleted,
+                    style: ClawdStyle(storedValue: claudeSkinRaw)
+                )
             }
         }
         .environment(\.mascotSpeed, Double(speedPct) / 100.0)
         .environment(\.mascotAnimationsActive, animationGate.animationsActive && animate)
         .environment(\.mascotAnimationEpoch, animationGate.epoch)
+    }
+
+    private static func isCodingToolName(_ raw: String?) -> Bool {
+        guard let name = raw?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !name.isEmpty else {
+            return false
+        }
+        return name.contains("edit")
+            || name.contains("write")
+            || name.contains("bash")
+            || name.contains("command")
+            || name.contains("patch")
+            || name.contains("terminal")
+            || name.contains("exec")
     }
 }

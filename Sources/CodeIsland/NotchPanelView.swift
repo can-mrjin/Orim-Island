@@ -229,11 +229,13 @@ struct NotchPanelView: View {
     @AppStorage(SettingsKey.showAgentDetails) private var showAgentDetails = SettingsDefaults.showAgentDetails
     @AppStorage(SettingsKey.smartSuppress) private var smartSuppress = SettingsDefaults.smartSuppress
     @AppStorage(SettingsKey.hideWhenNoSession) private var hideWhenNoSession = SettingsDefaults.hideWhenNoSession
+    @AppStorage(SettingsKey.keepVisibleWhenUnread) private var keepVisibleWhenUnread = SettingsDefaults.keepVisibleWhenUnread
     @AppStorage(SettingsKey.showToolStatus) private var showToolStatus = SettingsDefaults.showToolStatus
     @AppStorage(SettingsKey.collapsedWidthScale) private var collapsedWidthScale = SettingsDefaults.collapsedWidthScale
     @AppStorage(SettingsKey.expandedPanelWidth) private var expandedPanelWidthSetting = SettingsDefaults.expandedPanelWidth
     @AppStorage(SettingsKey.showClaudeQuota) private var showClaudeQuota = SettingsDefaults.showClaudeQuota
     @AppStorage(SettingsKey.claudeQuotaChip) private var claudeQuotaChip = SettingsDefaults.claudeQuotaChip
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
     @AppStorage(SettingsKey.hapticOnHover) private var hapticOnHover = SettingsDefaults.hapticOnHover
     @AppStorage(SettingsKey.hapticIntensity) private var hapticIntensity = SettingsDefaults.hapticIntensity
     @AppStorage(SettingsKey.showSessionRecap) private var showSessionRecap = SettingsDefaults.showSessionRecap
@@ -286,7 +288,8 @@ struct NotchPanelView: View {
     /// notch (`notchW`, shoulder 0) instead of flashing a wide collapsed bar before
     /// expanding or leaving an empty black pill behind before ordering out.
     private var isAutoHiddenAtNotch: Bool {
-        hideWhenNoSession && appState.activeSessionCount == 0
+        let keepForUnread = keepVisibleWhenUnread && appState.unreadSessionCount > 0
+        return hideWhenNoSession && appState.activeSessionCount == 0 && !keepForUnread
     }
     /// First launch / no-session state should still render a visible marker so the app
     /// doesn't disappear completely behind the physical notch.
@@ -400,9 +403,12 @@ struct NotchPanelView: View {
             return 140
         case .sessionList:
             let visible = min(max(1, appState.sessions.count), 5)
-            let density = SessionListDensity(storedValue: UserDefaults.standard.string(forKey: SettingsKey.sessionListDensity) ?? SettingsDefaults.sessionListDensity)
+            let style = InterfaceStyle(storedValue: UserDefaults.standard.string(forKey: SettingsKey.interfaceStyle) ?? SettingsDefaults.interfaceStyle)
+            let density: SessionListDensity = style.isMinimal
+                ? .minimal
+                : SessionListDensity(storedValue: UserDefaults.standard.string(forKey: SettingsKey.sessionListDensity) ?? SettingsDefaults.sessionListDensity)
             let rowHeight: CGFloat = switch density {
-            case .minimal: 36
+            case .minimal: 52
             case .compact: 44
             case .comfortable: 80
             }
@@ -488,14 +494,19 @@ struct NotchPanelView: View {
     }
 
     /// Room the collapsed right wing lacks to clear the notch; 0 whenever it fits.
+    /// On notched displays with menu bar icon avoidance enabled, capped so the
+    /// island silhouette never paints over third-party status bar badges.
     private var rightWingReserve: CGFloat {
         guard showBar, !shouldShowExpanded else { return 0 }
-        return CompactRightWingLayout.missing(
+        let raw = CompactRightWingLayout.missing(
             contentWidth: rightWingWidth,
             wing: compactWingWidth,
             statusExtra: collapsedStatusExtra,
             hasNotch: hasNotch
         )
+        guard hasNotch, let maxW = appState.notchedRightWingMaxWidth else { return raw }
+        let maxReserve = max(0, maxW - (compactWingWidth + collapsedStatusExtra / 2))
+        return min(raw, maxReserve)
     }
 
     /// The panel window's width (matches PanelWindowController.panelSize).
@@ -1100,6 +1111,8 @@ private struct CompactLeftWing: View {
     @AppStorage(SettingsKey.defaultSource) private var settingsDefaultSource = SettingsDefaults.defaultSource
     @AppStorage(SettingsKey.showClaudeQuota) private var showClaudeQuota = SettingsDefaults.showClaudeQuota
     @AppStorage(SettingsKey.claudeQuotaChip) private var claudeQuotaChip = SettingsDefaults.claudeQuotaChip
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
 
     private var displaySession: SessionSnapshot? {
         guard let sid = appState.primaryDisplaySessionId else { return nil }
@@ -1126,21 +1139,24 @@ private struct CompactLeftWing: View {
         HStack(spacing: 6) {
             if expanded {
                 if appState.surface == .sessionList {
-                    ExpandedHeaderFilterStrip(appState: appState)
-                        .padding(.leading, 4)
-                } else {
+                    if !isMinimalStyle {
+                        ExpandedHeaderFilterStrip(appState: appState)
+                            .padding(.leading, 4)
+                    }
+                } else if !isMinimalStyle {
                     AppLogoView(size: 22, showBackground: false)
                         .padding(.leading, 4)
                 }
             } else {
                 // Minimalist single mascot on the left — locked to the #1 top
                 // main conversation (pinned or newest created).
-                MascotView(source: displaySource, status: displayStatus, size: mascotSize)
+                MascotView(source: displaySource, status: displayStatus, size: mascotSize, toolName: displaySession?.currentTool)
                     .id(displaySource)
                     .transition(.opacity)
                     .animation(.easeInOut(duration: 0.2), value: displaySource)
 
-                if let limit = QuotaChip.limit(appState: appState, enabled: showClaudeQuota, modeRaw: claudeQuotaChip),
+                if !isMinimalStyle,
+                   let limit = QuotaChip.limit(appState: appState, enabled: showClaudeQuota, modeRaw: claudeQuotaChip),
                    let snapshot = appState.claudeQuota.snapshot {
                     // Plan-limit chip beside the mascot when Claude quota chip is enabled.
                     QuotaChip(
@@ -1179,6 +1195,8 @@ private struct ExpandedHeaderFilterStrip: View {
     var appState: AppState
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.notchGlassSurface) private var isGlass
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
 
     private func label(for item: SessionHubFilter) -> String {
         switch item {
@@ -1210,12 +1228,14 @@ private struct ExpandedHeaderFilterStrip: View {
     }
 
     var body: some View {
-        HStack(spacing: 3) {
+        HStack(spacing: isMinimalStyle ? 1 : 3) {
             ForEach(SessionHubFilter.allCases) { item in
                 let isSelected = appState.hubFilter == item
                 let cnt = count(for: item)
                 Button {
-                    appState.hubFilter = item
+                    withAnimation(NotchAnimation.micro) {
+                        appState.hubFilter = item
+                    }
                 } label: {
                     HStack(spacing: 3) {
                         if let dot = dotColor(for: item) {
@@ -1225,40 +1245,45 @@ private struct ExpandedHeaderFilterStrip: View {
                         }
                         Text(label(for: item))
                             .font(.system(size: 10.5, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? .white : .white.opacity(isGlass ? 0.80 : 0.60))
+                            .foregroundStyle(isSelected ? .white.opacity(0.96) : .white.opacity(isGlass ? 0.62 : 0.50))
                             .lineLimit(1)
-                        if cnt > 0 {
+                        if cnt > 0 && (!isMinimalStyle || isSelected || item == .unread || item == .active) {
                             Text("\(cnt)")
-                                .font(.system(size: 9.5, weight: .semibold, design: .rounded))
+                                .font(.system(size: 9.5, weight: .medium, design: .rounded))
                                 .monospacedDigit()
-                                .foregroundStyle(isSelected ? .white.opacity(0.94) : .white.opacity(isGlass ? 0.68 : 0.45))
+                                .foregroundStyle(isSelected ? .white.opacity(0.76) : .white.opacity(isGlass ? 0.48 : 0.36))
                                 .lineLimit(1)
                         }
                     }
-                    .padding(.horizontal, 6.5)
+                    .padding(.horizontal, isMinimalStyle ? 7 : 6.5)
                     .padding(.vertical, 3)
                     .background(
-                        ZStack {
-                            if isGlass {
+                        Group {
+                            if isSelected {
                                 Capsule(style: .continuous)
-                                    .fill(Color.black.opacity(isSelected ? 0.34 : 0.18))
+                                    .fill(Color.white.opacity(isGlass ? 0.16 : 0.13))
+                            } else if !isMinimalStyle {
+                                Capsule(style: .continuous)
+                                    .fill(Color.white.opacity(isGlass ? 0.05 : 0.03))
                             }
-                            Capsule(style: .continuous)
-                                .fill(Color.white.opacity(isSelected ? (isGlass ? 0.22 : 0.14) : (isGlass ? 0.08 : 0.04)))
                         }
                     )
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .strokeBorder(
-                                isGlass
-                                    ? (isSelected ? NotchGlassStyleTokens.pillSelectedBorder : NotchGlassStyleTokens.pillIdleBorder)
-                                    : (isSelected ? NotchGlassStyleTokens.plainSelectedBorder : NotchGlassStyleTokens.plainIdleBorder),
-                                lineWidth: isGlass ? 0.65 : 0.5
-                            )
-                    )
+                    .overlay {
+                        if !isMinimalStyle && isSelected {
+                            Capsule(style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                        }
+                    }
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
+            }
+        }
+        .padding(isMinimalStyle ? 2 : 0)
+        .background {
+            if isMinimalStyle {
+                Capsule(style: .continuous)
+                    .fill(Color.white.opacity(isGlass ? 0.06 : 0.04))
             }
         }
     }
@@ -1408,6 +1433,8 @@ private struct CompactRightWing: View {
     @AppStorage(SettingsKey.quietHoursStart) private var quietHoursStart = SettingsDefaults.quietHoursStart
     @AppStorage(SettingsKey.quietHoursEnd) private var quietHoursEnd = SettingsDefaults.quietHoursEnd
     @AppStorage(SettingsKey.showUnreadBadge) private var showUnreadBadge = SettingsDefaults.showUnreadBadge
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
     /// Holds fast tool verbs (e.g. 20ms `read_file`/`edit_file`) for at least 0.6s
     /// so the user can actually see `阅读中` / `编辑中` glide on the right wing
     /// instead of flashing invisibly back to `思考中`.
@@ -1494,6 +1521,20 @@ private struct CompactRightWing: View {
     private var hasUnreadDot: Bool {
         (showUnreadBadge && appState.unreadSessionCount > 0) || appState.glanceCompletionActive
     }
+    /// Hides verbose activity verb text when Minimal style is enabled or when
+    /// a notched display's right side is crowded by third-party menu bar icons.
+    private var shouldShowCompactWorkingText: Bool {
+        guard !isMinimalStyle, compactWorkingText != nil else { return false }
+        guard hasNotch, let maxW = appState.notchedRightWingMaxWidth else { return true }
+        let hasWaitingIcon = appState.hiddenPendingQuestionSessionId != nil
+            || appState.followUps.hintActive
+            || appState.status == .waitingApproval
+            || appState.status == .waitingQuestion
+        let needed: CGFloat = (hasUnreadDot ? 72 : 58)
+            + (hasWaitingIcon ? 16 : 0)
+            + (inQuietHours ? 14 : 0)
+        return maxW >= needed
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -1501,7 +1542,7 @@ private struct CompactRightWing: View {
                 ExpandedHeaderControls(appState: appState, soundEnabled: $soundEnabled)
             } else {
                 // Quiet hours active — explains why event sounds are silent.
-                if inQuietHours {
+                if inQuietHours && !isMinimalStyle {
                     Image(systemName: "moon.fill")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(.white.opacity(0.5))
@@ -1532,23 +1573,26 @@ private struct CompactRightWing: View {
                         .modifier(WaitingBadgePulse())
                 }
 
-                if let workingLabel = compactWorkingText {
+                if shouldShowCompactWorkingText, let workingLabel = compactWorkingText {
                     SlidingActivityStatusLabel(
                         text: workingLabel,
                         color: compactWorkingColor
                     )
                 }
 
-                // Clean green dot for unread / newly completed conversations
-                // (always visible on the right wing whenever unread replies exist,
-                // even while another conversation is actively working).
-                if hasUnreadDot {
+                // Clean status dot: glowing green for unread/newly completed replies,
+                // or tinted activity dot when working text is hidden (Minimal style
+                // or crowded notched menu bar) so live activity stays visible.
+                if hasUnreadDot || (!shouldShowCompactWorkingText && compactWorkingText != nil) {
+                    let dotColor = hasUnreadDot
+                        ? Color(red: 0.34, green: 0.96, blue: 0.50)
+                        : compactWorkingColor
                     ZStack {
                         Circle()
-                            .fill(Color(red: 0.34, green: 0.96, blue: 0.50).opacity(0.26))
+                            .fill(dotColor.opacity(0.26))
                             .frame(width: 11, height: 11)
                         Circle()
-                            .fill(Color(red: 0.34, green: 0.96, blue: 0.50))
+                            .fill(dotColor)
                             .frame(width: 6.5, height: 6.5)
                     }
                 }
@@ -2081,6 +2125,8 @@ struct NotchIconButton: View {
     @Environment(\.notchGlassSurface) private var isGlass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isEnabled) private var isEnabled
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
 
     /// The drawn circle, and the hit target around it.
     static let circleSize: CGFloat = 22
@@ -2090,27 +2136,24 @@ struct NotchIconButton: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(tint.opacity(isEnabled ? (hovering ? 1.0 : (isGlass ? 0.92 : 0.85)) : 0.3))
+                .foregroundStyle(tint.opacity(isEnabled ? (hovering ? 1.0 : (isMinimalStyle ? 0.68 : (isGlass ? 0.84 : 0.78))) : 0.3))
                 .frame(width: Self.circleSize, height: Self.circleSize)
-                .background(
-                    ZStack {
-                        if isGlass {
-                            Circle().fill(Color.black.opacity(isEnabled && hovering ? 0.34 : 0.18))
-                        }
+                .background {
+                    if isEnabled && hovering {
                         Circle()
-                            .fill(tint.opacity(isEnabled && hovering ? (isGlass ? 0.24 : 0.2) : (isGlass ? 0.12 : 0.08)))
-                    }
-                )
-                .overlay {
-                    if isGlass {
+                            .fill(tint.opacity(isGlass ? 0.18 : 0.14))
+                    } else if !isMinimalStyle {
                         Circle()
-                            .strokeBorder(
-                                hovering ? NotchGlassStyleTokens.iconHoverBorder : NotchGlassStyleTokens.iconIdleBorder,
-                                lineWidth: 0.6
-                            )
+                            .fill(tint.opacity(isGlass ? 0.07 : 0.05))
                     }
                 }
-                .scaleEffect(isEnabled && hovering && !reduceMotion ? 1.1 : 1.0)
+                .overlay {
+                    if !isMinimalStyle && isGlass && hovering && isEnabled {
+                        Circle()
+                            .strokeBorder(NotchGlassStyleTokens.iconHoverBorder, lineWidth: 0.5)
+                    }
+                }
+                .scaleEffect(isEnabled && hovering && !reduceMotion ? 1.06 : 1.0)
                 .frame(width: Self.hitSize, height: Self.hitSize)
                 .contentShape(Rectangle())
         }
@@ -2131,6 +2174,8 @@ private struct ExpandedHeaderControls: View {
     @StateObject private var quit = QuitConfirmation()
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
 
     /// Only where it can act: an approval, question or completion card has
     /// nothing to remove, and a greyed-out trash can there only raised the
@@ -2147,7 +2192,7 @@ private struct ExpandedHeaderControls: View {
     var body: some View {
         // 4pt between 24pt hit targets keeps the 6pt gap between the circles.
         HStack(spacing: 4) {
-            if appState.surface == .sessionList && appState.unreadSessionCount > 0 {
+            if !isMinimalStyle && appState.surface == .sessionList && appState.unreadSessionCount > 0 {
                 NotchIconButton(
                     icon: "checkmark.circle",
                     tint: Color(red: 0.28, green: 0.80, blue: 1.0),
@@ -2157,7 +2202,7 @@ private struct ExpandedHeaderControls: View {
                 }
                 .transition(.opacity)
             }
-            if showsArchivedToggle {
+            if !isMinimalStyle && showsArchivedToggle {
                 let count = appState.archivedSessionCount
                 let tooltip = count > 0
                     ? "\(l10n["hub_show_archived"]) (\(count))"
@@ -2172,7 +2217,7 @@ private struct ExpandedHeaderControls: View {
                 .accessibilityIdentifier("toggleArchivedSessions")
                 .transition(.opacity)
             }
-            if appState.surface == .sessionList {
+            if !isMinimalStyle && appState.surface == .sessionList {
                 NotchIconButton(
                     icon: "magnifyingglass",
                     tint: (appState.hubSearchExpanded || !appState.hubSearchQuery.isEmpty) ? Color(red: 0.38, green: 0.84, blue: 1.0) : .white,
@@ -2186,7 +2231,7 @@ private struct ExpandedHeaderControls: View {
                     }
                 }
             }
-            if showsRemoveIdle {
+            if !isMinimalStyle && showsRemoveIdle {
                 // Tinted like the banner while it is up; a second click puts it away.
                 NotchIconButton(icon: "trash",
                                 tint: appState.pendingIdleSessionRemoval != nil ? IdleSessionRemovalBanner.tint : .white,
@@ -2203,7 +2248,9 @@ private struct ExpandedHeaderControls: View {
             NotchIconButton(icon: "gearshape", tooltip: l10n["settings"]) {
                 SettingsWindowController.shared.show()
             }
-            QuitConfirmButton(confirmation: quit)
+            if !isMinimalStyle {
+                QuitConfirmButton(confirmation: quit)
+            }
         }
         // The pill is wider than the icon: the other buttons slide over to
         // make room, or with Reduce Motion simply move.
@@ -2282,6 +2329,8 @@ struct QuitConfirmButton: View {
     @ObservedObject var confirmation: QuitConfirmation
     @ObservedObject private var l10n = L10n.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
     @State private var hovering = false
 
     static let tint = Color(red: 1.0, green: 0.4, blue: 0.4)
@@ -2320,10 +2369,10 @@ struct QuitConfirmButton: View {
                 } else {
                     Image(systemName: "power")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Self.tint.opacity(hovering ? 1.0 : 0.85))
+                        .foregroundStyle(Self.tint.opacity(hovering ? 1.0 : (isMinimalStyle ? 0.72 : 0.85)))
                         .frame(width: NotchIconButton.circleSize, height: NotchIconButton.circleSize)
-                        .background(Circle().fill(Self.tint.opacity(hovering ? 0.2 : 0.08)))
-                        .scaleEffect(hovering && !reduceMotion ? 1.1 : 1.0)
+                        .background(Circle().fill(Self.tint.opacity(hovering ? 0.18 : (isMinimalStyle ? 0.0 : 0.06))))
+                        .scaleEffect(hovering && !reduceMotion ? 1.06 : 1.0)
                         .transition(.opacity)
                 }
             }
@@ -4092,6 +4141,7 @@ private struct SessionListView: View {
     @AppStorage(SettingsKey.showUsageStats) private var showUsageStats = SettingsDefaults.showUsageStats
     @AppStorage(SettingsKey.showClaudeQuota) private var showClaudeQuota = SettingsDefaults.showClaudeQuota
     @AppStorage(SettingsKey.sessionListDensity) private var densityRaw = SettingsDefaults.sessionListDensity
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
     @AppStorage(SettingsKey.contentFontSize) private var contentFontSize = SettingsDefaults.contentFontSize
     @AppStorage(SettingsKey.showProjectName) private var showProjectName = SettingsDefaults.showProjectName
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -4108,7 +4158,11 @@ private struct SessionListView: View {
 
     private var density: SessionListDensity {
         // The completion card is one full card whatever the setting.
-        onlySessionId == nil ? SessionListDensity(storedValue: densityRaw) : .comfortable
+        guard onlySessionId == nil else { return .comfortable }
+        if InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal {
+            return .minimal
+        }
+        return SessionListDensity(storedValue: densityRaw)
     }
 
     /// Pinned first, then newest main conversation creation time (`startTime` descending) —
@@ -5611,6 +5665,8 @@ private struct SessionCard: View {
     @AppStorage(SettingsKey.showSessionRecap) private var showSessionRecap = SettingsDefaults.showSessionRecap
     @AppStorage(SettingsKey.showModelLabel) private var showModelLabel = SettingsDefaults.showModelLabel
     @AppStorage(SettingsKey.showProjectName) private var showProjectName = SettingsDefaults.showProjectName
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
     private var fontSize: CGFloat { CGFloat(contentFontSize) }
     private var aiLineLimit: Int? { aiMessageLines > 0 ? aiMessageLines : nil }
     private var approvalQueueIndex: Int? {
@@ -5740,16 +5796,18 @@ private struct SessionCard: View {
         let needsAttention = (session.status == .waitingApproval && approvalQueueIndex != nil)
             || showsExternalCursorQuestion
             || showsQuestionWaitingRow
-        return VStack(alignment: .leading, spacing: 5) {
+        let promptPreview = SessionTextSanitizer.cleanedPreviewText(session.lastUserPrompt)
+        return VStack(alignment: .leading, spacing: 3.5) {
             HStack(alignment: .center, spacing: 7) {
                 if showStatusDot {
                     Circle()
                         .fill(dotColor)
                         .frame(width: 6.5, height: 6.5)
-                        .shadow(color: dotColor.opacity(0.7), radius: 2.5)
+                        .shadow(color: dotColor.opacity(0.65), radius: 2.5)
                 }
-                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 16, animate: false)
-                    .frame(width: 18)
+                let isDone = isCompletion || appState.isSessionUnread(sessionId)
+                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 26, animate: session.effectiveDisplayStatus != .idle || isDone, toolName: session.currentTool, isCompleted: isDone)
+                    .frame(width: 28)
                 SessionIdentityLine(
                     session: session,
                     sessionId: sessionId,
@@ -5767,7 +5825,7 @@ private struct SessionCard: View {
                             .transition(.opacity)
                     } else {
                         HStack(spacing: 5) {
-                            if showToolStatus, let tool = session.currentTool, session.status != .idle {
+                            if !isMinimalStyle, showToolStatus, let tool = session.currentTool, session.status != .idle {
                                 Text(ToolNameDisplay.localizedActivityVerb(tool: tool, status: session.status))
                                     .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
                                     .foregroundStyle(.white.opacity(0.56))
@@ -5786,7 +5844,16 @@ private struct SessionCard: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(2)
             }
-            .frame(height: max(SessionCardHoverActionsView.fixedHeight, ceil(fontSize + 7)))
+            .frame(height: max(SessionCardHoverActionsView.fixedHeight, ceil(fontSize + 6)))
+            if let promptPreview {
+                Text(promptPreview)
+                    .font(.system(size: max(10.0, fontSize - 0.5), weight: .regular))
+                    .foregroundStyle(.white.opacity(isUnread ? 0.68 : 0.52))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.leading, showStatusDot ? 48.5 : 35)
+                    .padding(.trailing, 4)
+            }
             if needsAttention {
                 if session.status == .waitingApproval, let idx = approvalQueueIndex {
                     approvalBlock(queueIndex: idx)
@@ -5800,7 +5867,7 @@ private struct SessionCard: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 6.5)
+        .padding(.vertical, 7)
         .background(cardBackground(cornerRadius: 9))
         .padding(.horizontal, 6)
     }
@@ -5922,8 +5989,9 @@ private struct SessionCard: View {
 
     /// Character + subagent icons (kept steady across thinking/tool transitions).
     private func mascotColumn(topPadding: CGFloat) -> some View {
-        VStack(spacing: 3) {
-            MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 32, animate: session.effectiveDisplayStatus != .idle)
+        let isDone = isCompletion || appState.isSessionUnread(sessionId)
+        return VStack(spacing: 3) {
+            MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 44, animate: session.effectiveDisplayStatus != .idle || isDone, toolName: session.currentTool, isCompleted: isDone)
             if showAgentDetails && !session.subagents.isEmpty {
                 let sorted = session.subagents.values.sorted { $0.startTime < $1.startTime }
                 // Grid: 4 per row, 8px icons
@@ -6325,8 +6393,9 @@ private struct SessionCard: View {
         let expands = compactExpands
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 18, animate: session.effectiveDisplayStatus != .idle)
-                    .frame(width: 22)
+                let isDone = isCompletion || appState.isSessionUnread(sessionId)
+                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 26, animate: session.effectiveDisplayStatus != .idle || isDone, toolName: session.currentTool, isCompleted: isDone)
+                    .frame(width: 28)
                 Text(session.headline(showProjectName: showProjectName).text)
                     .font(.system(size: fontSize, weight: .bold, design: .monospaced))
                     .foregroundStyle(.white.opacity(0.92))
@@ -6470,9 +6539,11 @@ private struct SessionCard: View {
                 shape.strokeBorder(accentColor.opacity(0.92), lineWidth: 1.5)
             } else if isUnread {
                 shape.strokeBorder(
-                    Self.unreadFrameColor.opacity(hovering ? 1.0 : 0.85),
-                    lineWidth: 1.5
+                    Self.unreadFrameColor.opacity(hovering ? 0.78 : 0.48),
+                    lineWidth: 1.0
                 )
+            } else if isMinimalRow {
+                shape.strokeBorder(Color.white.opacity(hovering ? 0.12 : 0.03), lineWidth: 0.5)
             } else if isGlassSurface {
                 shape.strokeBorder(
                     hovering ? NotchGlassStyleTokens.cardHoverBorder : NotchGlassStyleTokens.cardIdleBorder,

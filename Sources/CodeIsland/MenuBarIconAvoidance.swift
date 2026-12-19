@@ -92,6 +92,24 @@ enum MenuBarIconAvoidance {
         return viable.min(by: { abs($0 - preferredX) < abs($1 - preferredX) }) ?? preferredX
     }
 
+    /// Maximum horizontal clearance to the right of a centered anchor (e.g. a
+    /// hardware notch's right edge) before colliding with the nearest visible
+    /// status-bar window. Returns `nil` when nothing sits to the right of the
+    /// anchor (other than the screen edge, if `screenMaxX` leaves plenty of room).
+    static func maxRightWingWidth(
+        notchRightX: CGFloat,
+        occupied: [ClosedRange<CGFloat>],
+        screenMaxX: CGFloat,
+        margin: CGFloat = margin
+    ) -> CGFloat? {
+        let relevant = occupied
+            .filter { $0.upperBound > notchRightX }
+            .sorted { $0.lowerBound < $1.lowerBound }
+        guard let nearest = relevant.first else { return nil }
+        let raw = min(nearest.lowerBound, screenMaxX) - notchRightX - margin
+        return max(0, raw)
+    }
+
     static func mergeRanges(_ ranges: [ClosedRange<CGFloat>]) -> [ClosedRange<CGFloat>] {
         guard !ranges.isEmpty else { return [] }
         let sorted = ranges.sorted { $0.lowerBound < $1.lowerBound }

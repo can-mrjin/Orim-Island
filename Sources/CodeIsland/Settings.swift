@@ -84,6 +84,7 @@ enum SettingsKey {
     // General - Behavior
     static let hideInFullscreen = "hideInFullscreen"
     static let hideWhenNoSession = "hideWhenNoSession"
+    static let keepVisibleWhenUnread = "keepVisibleWhenUnread"
     static let showMenuBarIcon = "showMenuBarIcon"
     static let smartSuppress = "smartSuppress"
     static let collapseOnMouseLeave = "collapseOnMouseLeave"
@@ -106,6 +107,7 @@ enum SettingsKey {
     static let maxPanelHeight = "maxPanelHeight"
     static let maxVisibleSessions = "maxVisibleSessions"
     static let sessionListDensity = "sessionListDensity"  // SessionListDensity raw value: "comfortable" | "compact" | "minimal"
+    static let interfaceStyle = "interfaceStyle"          // InterfaceStyle raw value: "standard" | "minimal"
     static let panelMaterialMode = "panelMaterialMode"    // PanelMaterialMode raw value: "pureBlack" | "vibrancy" | "liquidGlass"
     static let preferredGlassMaterial = "preferredGlassMaterial" // "liquidGlass" | "vibrancy"
     static let panelOpacity = "panelOpacity"              // Double in 0.25...1.00
@@ -171,6 +173,8 @@ enum SettingsKey {
 
     // Mascot
     static let mascotSpeed = "mascotSpeed"
+    static let antigravitySkin = "antigravitySkin"
+    static let claudeSkin = "claudeSkin"
 
     // Session grouping
     static let sessionGroupingMode = "sessionGroupingMode"
@@ -244,6 +248,7 @@ struct SettingsDefaults {
     static let panelHorizontalOffset = 0.0
     static let hideInFullscreen = true
     static let hideWhenNoSession = false
+    static let keepVisibleWhenUnread = true
     static let showMenuBarIcon = true
     static let smartSuppress = false
     static let collapseOnMouseLeave = true
@@ -264,6 +269,7 @@ struct SettingsDefaults {
     static let maxPanelHeight = 560
     static let maxVisibleSessions = 5
     static let sessionListDensity = SessionListDensity.comfortable.rawValue
+    static let interfaceStyle = InterfaceStyle.standard.rawValue
     static let panelMaterialMode = PanelMaterialMode.pureBlack.rawValue
     static let preferredGlassMaterial = PanelMaterialMode.vibrancy.rawValue
     static let panelOpacity: Double = 0.78
@@ -300,7 +306,9 @@ struct SettingsDefaults {
     static let showTaskProgress = true
     static let taskProgressStyle = TaskProgressStyle.compact.rawValue
 
-    static let mascotSpeed = 100  // percentage: 0–300, 0 = silent
+    static let mascotSpeed = 100
+    static let antigravitySkin = "atom"
+    static let claudeSkin = "auto"  // percentage: 0–300, 0 = silent
 
     static let sessionGroupingMode = "all"
 
@@ -384,6 +392,7 @@ class SettingsManager {
             SettingsKey.panelHorizontalOffset: SettingsDefaults.panelHorizontalOffset,
             SettingsKey.hideInFullscreen: SettingsDefaults.hideInFullscreen,
             SettingsKey.hideWhenNoSession: SettingsDefaults.hideWhenNoSession,
+            SettingsKey.keepVisibleWhenUnread: SettingsDefaults.keepVisibleWhenUnread,
             SettingsKey.showMenuBarIcon: SettingsDefaults.showMenuBarIcon,
             SettingsKey.smartSuppress: SettingsDefaults.smartSuppress,
             SettingsKey.collapseOnMouseLeave: SettingsDefaults.collapseOnMouseLeave,
@@ -436,6 +445,8 @@ class SettingsManager {
             SettingsKey.showTaskProgress: SettingsDefaults.showTaskProgress,
             SettingsKey.taskProgressStyle: SettingsDefaults.taskProgressStyle,
             SettingsKey.mascotSpeed: SettingsDefaults.mascotSpeed,
+            SettingsKey.antigravitySkin: SettingsDefaults.antigravitySkin,
+            SettingsKey.claudeSkin: SettingsDefaults.claudeSkin,
             SettingsKey.sessionGroupingMode: SettingsDefaults.sessionGroupingMode,
             SettingsKey.showToolStatus: SettingsDefaults.showToolStatus,
             SettingsKey.collapsedWidthScale: SettingsDefaults.collapsedWidthScale,
@@ -604,6 +615,15 @@ class SettingsManager {
     var hideWhenNoSession: Bool {
         get { defaults.bool(forKey: SettingsKey.hideWhenNoSession) }
         set { defaults.set(newValue, forKey: SettingsKey.hideWhenNoSession) }
+    }
+    var keepVisibleWhenUnread: Bool {
+        get {
+            guard defaults.object(forKey: SettingsKey.keepVisibleWhenUnread) != nil else {
+                return SettingsDefaults.keepVisibleWhenUnread
+            }
+            return defaults.bool(forKey: SettingsKey.keepVisibleWhenUnread)
+        }
+        set { defaults.set(newValue, forKey: SettingsKey.keepVisibleWhenUnread) }
     }
 
     var showMenuBarIcon: Bool {

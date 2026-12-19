@@ -1,6 +1,30 @@
 import AppKit
 import SwiftUI
 
+/// Global visual density & Dynamic Island style selectable in Settings -> Appearance.
+enum InterfaceStyle: String, CaseIterable, Identifiable {
+    /// Full layout preserving every per-card and Dynamic Island display toggle.
+    case standard
+    /// Clean single-row session cards and a slimmed-down Dynamic Island with
+    /// only essential status indicators.
+    case minimal
+
+    var id: String { rawValue }
+
+    init(storedValue: String?) {
+        self = storedValue.flatMap(InterfaceStyle.init(rawValue:)) ?? .standard
+    }
+
+    var isMinimal: Bool { self == .minimal }
+
+    var titleKey: String {
+        switch self {
+        case .standard: return "interface_style_standard"
+        case .minimal: return "interface_style_minimal"
+        }
+    }
+}
+
 /// Panel background surface style selectable in Settings -> Appearance.
 enum PanelMaterialMode: String, CaseIterable {
     /// Deep OLED pure black (#000000) for maximum contrast and seamless notch blending.
@@ -46,16 +70,16 @@ enum PanelSurfaceTuning {
     /// Scrim gradient alphas (top at hardware notch -> middle -> bottom) for macOS Vibrancy.
     static func vibrancyScrimAlphas(opacity rawOpacity: Double) -> (top: CGFloat, mid: CGFloat, bottom: CGFloat) {
         let clamped = PanelOpacity.clamped(rawOpacity)
-        let top = CGFloat(min(0.95, max(0.45, clamped * 0.94)))
-        let mid = CGFloat(min(0.86, max(0.16, (clamped - 0.14) * 0.74)))
-        let bottom = CGFloat(min(0.90, max(0.22, (clamped - 0.10) * 0.80)))
+        let top = CGFloat(min(0.96, max(0.70, clamped * 0.96)))
+        let mid = CGFloat(min(0.88, max(0.54, 0.50 + clamped * 0.36)))
+        let bottom = CGFloat(min(0.92, max(0.60, 0.56 + clamped * 0.34)))
         return (top, mid, bottom)
     }
 
     /// Tint alpha applied directly to `NSGlassEffectView.tintColor`.
     static func liquidGlassTintAlpha(opacity rawOpacity: Double) -> CGFloat {
         let clamped = PanelOpacity.clamped(rawOpacity)
-        return CGFloat(min(0.86, max(0.20, clamped * 0.84)))
+        return CGFloat(min(0.88, max(0.46, 0.40 + clamped * 0.48)))
     }
 
     /// Dark smoked-glass scrim gradient alphas inside `NSGlassEffectView.contentView`.
@@ -63,9 +87,9 @@ enum PanelSurfaceTuning {
     /// white text and translucent cards crisp over white Light Mode windows.
     static func liquidGlassScrimAlphas(opacity rawOpacity: Double) -> (top: CGFloat, mid: CGFloat, bottom: CGFloat) {
         let clamped = PanelOpacity.clamped(rawOpacity)
-        let top = CGFloat(min(0.96, max(0.62, clamped * 0.96)))
-        let mid = CGFloat(min(0.84, max(0.20, (clamped - 0.08) * 0.70)))
-        let bottom = CGFloat(min(0.88, max(0.26, (clamped - 0.06) * 0.76)))
+        let top = CGFloat(min(0.97, max(0.76, clamped * 0.97)))
+        let mid = CGFloat(min(0.88, max(0.56, 0.52 + clamped * 0.34)))
+        let bottom = CGFloat(min(0.92, max(0.62, 0.58 + clamped * 0.32)))
         return (top, mid, bottom)
     }
 

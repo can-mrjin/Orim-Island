@@ -15,6 +15,7 @@ struct AppearancePage: View {
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(SettingsKey.maxVisibleSessions) private var maxVisibleSessions = SettingsDefaults.maxVisibleSessions
     @AppStorage(SettingsKey.sessionListDensity) private var sessionListDensityRaw = SettingsDefaults.sessionListDensity
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
     @AppStorage(SettingsKey.contentFontSize) private var contentFontSize = SettingsDefaults.contentFontSize
     @AppStorage(SettingsKey.aiMessageLines) private var aiMessageLines = SettingsDefaults.aiMessageLines
     @AppStorage(SettingsKey.showAgentDetails) private var showAgentDetails = SettingsDefaults.showAgentDetails
@@ -57,6 +58,13 @@ struct AppearancePage: View {
         Binding(
             get: { SessionListDensity(storedValue: sessionListDensityRaw) },
             set: { sessionListDensityRaw = $0.rawValue }
+        )
+    }
+
+    private var interfaceStyleBinding: Binding<InterfaceStyle> {
+        Binding(
+            get: { InterfaceStyle(storedValue: interfaceStyleRaw) },
+            set: { interfaceStyleRaw = $0.rawValue }
         )
     }
 
@@ -119,7 +127,8 @@ struct AppearancePage: View {
                         showModelLabel: showModelLabel,
                         showGitBranch: showGitBranch,
                         showProjectName: showProjectName,
-                        density: sessionListDensityBinding.wrappedValue,
+                        density: interfaceStyleBinding.wrappedValue.isMinimal ? .minimal : sessionListDensityBinding.wrappedValue,
+                        interfaceStyle: interfaceStyleBinding.wrappedValue,
                         materialMode: panelMaterialModeBinding.wrappedValue,
                         panelOpacity: PanelOpacity.clamped(panelOpacity),
                         accentTheme: panelAccentTheme
@@ -128,6 +137,17 @@ struct AppearancePage: View {
             }
 
             FlowSettingsSection(title: l10n["panel"]) {
+                FlowSettingsPickerRow(
+                    title: l10n["interface_style"],
+                    subtitle: l10n["interface_style_desc"],
+                    selection: interfaceStyleBinding
+                ) {
+                    ForEach(InterfaceStyle.allCases) { style in
+                        Text(l10n[style.titleKey]).tag(style)
+                    }
+                }
+
+                FlowSettingsDivider()
                 FlowSettingsToggleRow(
                     title: l10n["panel_glass_enabled"],
                     subtitle: l10n["panel_glass_enabled_desc"],
@@ -391,6 +411,7 @@ private struct AppearancePreview: View {
     let showGitBranch: Bool
     let showProjectName: Bool
     var density: SessionListDensity = .comfortable
+    var interfaceStyle: InterfaceStyle = .standard
     var materialMode: PanelMaterialMode = .pureBlack
     var panelOpacity: Double = SettingsDefaults.panelOpacity
     var accentTheme: PanelAccentTheme = .emerald
@@ -722,7 +743,7 @@ private struct AppearancePreview: View {
                 .foregroundStyle(.white.opacity(0.94))
                 .lineLimit(1)
             Spacer(minLength: 6)
-            if showToolStatus {
+            if !interfaceStyle.isMinimal, showToolStatus {
                 Text("Edit")
                     .font(.system(size: max(9.5, fs - 0.5), weight: .medium))
                     .foregroundStyle(.white.opacity(0.48))
@@ -976,6 +997,8 @@ struct MascotsPage: View {
     @State private var previewStatus: AgentStatus = .processing
     @AppStorage(SettingsKey.mascotSpeed) private var mascotSpeed = SettingsDefaults.mascotSpeed
     @AppStorage(SettingsKey.defaultSource) private var defaultSource = SettingsDefaults.defaultSource
+    @AppStorage(SettingsKey.antigravitySkin) private var antigravitySkinRaw = SettingsDefaults.antigravitySkin
+    @AppStorage(SettingsKey.claudeSkin) private var claudeSkinRaw = SettingsDefaults.claudeSkin
 
     private let mascotList: [(name: String, source: String, desc: String, color: Color)] = [
         ("Clawd", "claude", "Claude Code", Color(red: 0.871, green: 0.533, blue: 0.427)),
@@ -1044,6 +1067,119 @@ struct MascotsPage: View {
                     step: 25,
                     tickCount: 13
                 )
+
+                FlowSettingsDivider()
+                FlowSettingsRow {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Antigravity / Gemini 皮肤")
+                                    .font(.system(size: 13.5))
+                                Text("来自 Arnav8452/atom (MIT)，实时预览当前选中的动画状态")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Picker("", selection: $antigravitySkinRaw) {
+                                ForEach(AtomSkin.allCases) { skin in
+                                    Text(skin.displayName).tag(skin.rawValue)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width: 140)
+                        }
+                        HStack(spacing: 10) {
+                            ForEach(AtomSkin.allCases) { skin in
+                                let selected = antigravitySkinRaw == skin.rawValue
+                                Button {
+                                    antigravitySkinRaw = skin.rawValue
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(selected ? Color.accentColor.opacity(0.18) : Color.black.opacity(0.75))
+                                                .frame(width: 50, height: 42)
+                                            if skin.isSpriteSkin {
+                                                AtomSpriteView(
+                                                    skin: skin,
+                                                    status: previewStatus,
+                                                    size: 32
+                                                )
+                                            } else {
+                                                GeminiView(
+                                                    status: previewStatus,
+                                                    size: 28
+                                                )
+                                            }
+                                        }
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                                        )
+                                        Text(skin.displayName)
+                                            .font(.system(size: 10, weight: selected ? .semibold : .regular))
+                                            .foregroundStyle(selected ? .primary : .secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+
+                FlowSettingsDivider()
+                FlowSettingsRow {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Claude (Clawd) 皮肤")
+                                    .font(.system(size: 13.5))
+                                Text("来自 abderrahimghazali/clawd-pet (MIT)，实时预览当前选中的动画状态")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Picker("", selection: $claudeSkinRaw) {
+                                ForEach(ClawdStyle.allCases) { style in
+                                    Text(style.displayName).tag(style.rawValue)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width: 140)
+                        }
+                        HStack(spacing: 10) {
+                            ForEach(ClawdStyle.allCases) { style in
+                                let selected = claudeSkinRaw == style.rawValue
+                                Button {
+                                    claudeSkinRaw = style.rawValue
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(selected ? Color.accentColor.opacity(0.18) : Color.black.opacity(0.75))
+                                                .frame(width: 50, height: 42)
+                                            ClawdView(
+                                                status: previewStatus,
+                                                size: 32,
+                                                style: style
+                                            )
+                                        }
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                                        )
+                                        Text(style.displayName)
+                                            .font(.system(size: 10, weight: selected ? .semibold : .regular))
+                                            .foregroundStyle(selected ? .primary : .secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
 
                 FlowSettingsDivider()
                 FlowSettingsPickerRow(

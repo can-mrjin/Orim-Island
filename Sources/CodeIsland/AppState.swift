@@ -213,6 +213,10 @@ final class AppState {
     /// Bumped whenever session-visibility toggles (e.g. `hideUtilitySessions`)
     /// change so `@Observable` views recompute `stableSortedSessionIds` immediately.
     var utilityFilterRevision: Int = 0
+    /// On notched displays, the clear horizontal width available to the right
+    /// of the hardware notch before colliding with the nearest visible status-bar
+    /// item (`nil` when unconstrained or avoidance is disabled).
+    var notchedRightWingMaxWidth: CGFloat? = nil
     /// Cursor gives its own hooks and the Claude Code hooks it imports one
     /// payload per step, and CodeIsland is wired into both, so a `stop` or a
     /// `beforeSubmitPrompt` arrives twice (#377). See ``CursorHookPayload``.

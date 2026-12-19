@@ -1,0 +1,5 @@
+Sprite sheets in this directory are sourced from:
+https://github.com/Arnav8452/atom
+License: MIT License
+Core states bundled: idle, thinking, typing, asking, done
+Skins bundled: atom, chibi, base-qt, neon-cat, mad-scientist, v2

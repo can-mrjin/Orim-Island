@@ -251,6 +251,8 @@ class PanelWindowController: NSObject, NSWindowDelegate {
     private var localMouseMoveMonitor: Any?
     private var localKeyDownMonitor: Any?
     private var lastChosenScreenSignature = ""
+    private var lastRightWingClearanceCheckAt: CFTimeInterval = 0
+    private var lastRightWingClearanceSignature: String = ""
     private var isAnimatingScreenHop = false
     private var pendingForcedRebuild = false
     private var dragStartMouseX: CGFloat?
@@ -601,6 +603,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         self.stageView = stage
         panel.contentView = stage
         lastChosenScreenSignature = ScreenDetector.signature(for: screen)
+        updateNotchedRightWingClearance(for: screen, force: true)
         panel.setFrame(panelFrame(for: screen), display: true)
     }
 
@@ -792,6 +795,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
             refreshCurrentScreen()
             return
         }
+        updateNotchedRightWingClearance(for: screen)
         let targetFrame = panelFrame(for: screen)
         let currentFrame = panel.frame
         let unchanged = abs(currentFrame.origin.x - targetFrame.origin.x) <= 0.5
@@ -831,6 +835,49 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         let x = clampedX(desiredX, panelWidth: size.width, on: screen)
         let y = screenFrame.maxY - size.height
         return NSRect(x: x, y: y, width: size.width, height: size.height)
+    }
+
+    /// Computes horizontal room to the right of a hardware notch before hitting
+    /// the nearest visible third-party status bar item (e.g. macOS 27.3 badges).
+    private func updateNotchedRightWingClearance(for screen: NSScreen, force: Bool = false) {
+        let now = CACurrentMediaTime()
+        let sig = ScreenDetector.signature(for: screen)
+        if !force,
+           sig == lastRightWingClearanceSignature,
+           now - lastRightWingClearanceCheckAt < 2.0 {
+            return
+        }
+        lastRightWingClearanceCheckAt = now
+        lastRightWingClearanceSignature = sig
+
+        let newValue: CGFloat?
+        if SettingsManager.shared.avoidMenuBarIcons,
+           ScreenDetector.screenHasNotch(screen) {
+            let notchW = ScreenDetector.notchWidth(for: screen)
+            let notchRightX = screen.frame.midX + notchW / 2
+            let occupied = MenuBarIconAvoidance.occupiedMenuBarRanges(on: screen)
+            newValue = MenuBarIconAvoidance.maxRightWingWidth(
+                notchRightX: notchRightX,
+                occupied: occupied,
+                screenMaxX: screen.frame.maxX
+            )
+        } else {
+            newValue = nil
+        }
+
+        let current = appState.notchedRightWingMaxWidth
+        let changed: Bool
+        switch (current, newValue) {
+        case (nil, nil):
+            changed = false
+        case let (lhs?, rhs?):
+            changed = abs(lhs - rhs) > 1.0
+        default:
+            changed = true
+        }
+        if changed {
+            appState.notchedRightWingMaxWidth = newValue
+        }
     }
 
     private func centeredX(for size: NSSize, screen: NSScreen) -> CGFloat {
@@ -947,7 +994,8 @@ class PanelWindowController: NSObject, NSWindowDelegate {
             return
         }
 
-        if settings.hideWhenNoSession && appState.activeSessionCount == 0 {
+        let keepForUnread = settings.keepVisibleWhenUnread && appState.unreadSessionCount > 0
+        if settings.hideWhenNoSession && appState.activeSessionCount == 0 && !keepForUnread {
             let revealForInteraction = Self.shouldRevealAutoHiddenPanel(
                 isExpanded: appState.surface.isExpanded,
                 hasPendingAutoHide: autoHideAfterCollapseWork != nil
@@ -1185,7 +1233,8 @@ class PanelWindowController: NSObject, NSWindowDelegate {
                 postCollapseHoverCooldownUntil = CACurrentMediaTime() + 0.55
             }
             let settings = SettingsManager.shared
-            if settings.hideWhenNoSession && appState.activeSessionCount == 0 {
+            let keepForUnread = settings.keepVisibleWhenUnread && appState.unreadSessionCount > 0
+            if settings.hideWhenNoSession && appState.activeSessionCount == 0 && !keepForUnread {
                 autoHideAfterCollapseWork?.cancel()
                 let work = DispatchWorkItem { [weak self] in
                     guard let self else { return }

@@ -10,6 +10,7 @@ struct BehaviorPage: View {
 
     @AppStorage(SettingsKey.hideInFullscreen) private var hideInFullscreen = SettingsDefaults.hideInFullscreen
     @AppStorage(SettingsKey.hideWhenNoSession) private var hideWhenNoSession = SettingsDefaults.hideWhenNoSession
+    @AppStorage(SettingsKey.keepVisibleWhenUnread) private var keepVisibleWhenUnread = SettingsDefaults.keepVisibleWhenUnread
     @AppStorage(SettingsKey.showMenuBarIcon) private var showMenuBarIcon = SettingsDefaults.showMenuBarIcon
     @AppStorage(SettingsKey.smartSuppress) private var smartSuppress = SettingsDefaults.smartSuppress
     @AppStorage(SettingsKey.collapseOnMouseLeave) private var collapseOnMouseLeave = SettingsDefaults.collapseOnMouseLeave
@@ -88,6 +89,12 @@ struct BehaviorPage: View {
                     animation: .hideNoSession
                 )
                 if hideWhenNoSession {
+                    FlowSettingsDivider()
+                    FlowSettingsToggleRow(
+                        title: l10n["keep_visible_when_unread"],
+                        subtitle: l10n["keep_visible_when_unread_desc"],
+                        isOn: $keepVisibleWhenUnread
+                    )
                     FlowSettingsDivider()
                     FlowSettingsToggleRow(
                         title: l10n["show_menu_bar_icon"],
