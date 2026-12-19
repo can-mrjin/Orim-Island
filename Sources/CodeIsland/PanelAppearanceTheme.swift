@@ -1,6 +1,30 @@
 import AppKit
 import SwiftUI
 
+/// Global visual density & Dynamic Island style selectable in Settings -> Appearance.
+enum InterfaceStyle: String, CaseIterable, Identifiable {
+    /// Full layout preserving every per-card and Dynamic Island display toggle.
+    case standard
+    /// Clean single-row session cards and a slimmed-down Dynamic Island with
+    /// only essential status indicators.
+    case minimal
+
+    var id: String { rawValue }
+
+    init(storedValue: String?) {
+        self = storedValue.flatMap(InterfaceStyle.init(rawValue:)) ?? .standard
+    }
+
+    var isMinimal: Bool { self == .minimal }
+
+    var titleKey: String {
+        switch self {
+        case .standard: return "interface_style_standard"
+        case .minimal: return "interface_style_minimal"
+        }
+    }
+}
+
 /// Panel background surface style selectable in Settings -> Appearance.
 enum PanelMaterialMode: String, CaseIterable {
     /// Deep OLED pure black (#000000) for maximum contrast and seamless notch blending.

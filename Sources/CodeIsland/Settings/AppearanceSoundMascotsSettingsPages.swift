@@ -15,6 +15,7 @@ struct AppearancePage: View {
     @ObservedObject private var l10n = L10n.shared
     @AppStorage(SettingsKey.maxVisibleSessions) private var maxVisibleSessions = SettingsDefaults.maxVisibleSessions
     @AppStorage(SettingsKey.sessionListDensity) private var sessionListDensityRaw = SettingsDefaults.sessionListDensity
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
     @AppStorage(SettingsKey.contentFontSize) private var contentFontSize = SettingsDefaults.contentFontSize
     @AppStorage(SettingsKey.aiMessageLines) private var aiMessageLines = SettingsDefaults.aiMessageLines
     @AppStorage(SettingsKey.showAgentDetails) private var showAgentDetails = SettingsDefaults.showAgentDetails
@@ -57,6 +58,13 @@ struct AppearancePage: View {
         Binding(
             get: { SessionListDensity(storedValue: sessionListDensityRaw) },
             set: { sessionListDensityRaw = $0.rawValue }
+        )
+    }
+
+    private var interfaceStyleBinding: Binding<InterfaceStyle> {
+        Binding(
+            get: { InterfaceStyle(storedValue: interfaceStyleRaw) },
+            set: { interfaceStyleRaw = $0.rawValue }
         )
     }
 
@@ -119,7 +127,8 @@ struct AppearancePage: View {
                         showModelLabel: showModelLabel,
                         showGitBranch: showGitBranch,
                         showProjectName: showProjectName,
-                        density: sessionListDensityBinding.wrappedValue,
+                        density: interfaceStyleBinding.wrappedValue.isMinimal ? .minimal : sessionListDensityBinding.wrappedValue,
+                        interfaceStyle: interfaceStyleBinding.wrappedValue,
                         materialMode: panelMaterialModeBinding.wrappedValue,
                         panelOpacity: PanelOpacity.clamped(panelOpacity),
                         accentTheme: panelAccentTheme
@@ -128,6 +137,17 @@ struct AppearancePage: View {
             }
 
             FlowSettingsSection(title: l10n["panel"]) {
+                FlowSettingsPickerRow(
+                    title: l10n["interface_style"],
+                    subtitle: l10n["interface_style_desc"],
+                    selection: interfaceStyleBinding
+                ) {
+                    ForEach(InterfaceStyle.allCases) { style in
+                        Text(l10n[style.titleKey]).tag(style)
+                    }
+                }
+
+                FlowSettingsDivider()
                 FlowSettingsToggleRow(
                     title: l10n["panel_glass_enabled"],
                     subtitle: l10n["panel_glass_enabled_desc"],
@@ -391,6 +411,7 @@ private struct AppearancePreview: View {
     let showGitBranch: Bool
     let showProjectName: Bool
     var density: SessionListDensity = .comfortable
+    var interfaceStyle: InterfaceStyle = .standard
     var materialMode: PanelMaterialMode = .pureBlack
     var panelOpacity: Double = SettingsDefaults.panelOpacity
     var accentTheme: PanelAccentTheme = .emerald
@@ -722,7 +743,7 @@ private struct AppearancePreview: View {
                 .foregroundStyle(.white.opacity(0.94))
                 .lineLimit(1)
             Spacer(minLength: 6)
-            if showToolStatus {
+            if !interfaceStyle.isMinimal, showToolStatus {
                 Text("Edit")
                     .font(.system(size: max(9.5, fs - 0.5), weight: .medium))
                     .foregroundStyle(.white.opacity(0.48))

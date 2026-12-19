@@ -234,6 +234,7 @@ struct NotchPanelView: View {
     @AppStorage(SettingsKey.expandedPanelWidth) private var expandedPanelWidthSetting = SettingsDefaults.expandedPanelWidth
     @AppStorage(SettingsKey.showClaudeQuota) private var showClaudeQuota = SettingsDefaults.showClaudeQuota
     @AppStorage(SettingsKey.claudeQuotaChip) private var claudeQuotaChip = SettingsDefaults.claudeQuotaChip
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
     @AppStorage(SettingsKey.hapticOnHover) private var hapticOnHover = SettingsDefaults.hapticOnHover
     @AppStorage(SettingsKey.hapticIntensity) private var hapticIntensity = SettingsDefaults.hapticIntensity
     @AppStorage(SettingsKey.showSessionRecap) private var showSessionRecap = SettingsDefaults.showSessionRecap
@@ -400,7 +401,10 @@ struct NotchPanelView: View {
             return 140
         case .sessionList:
             let visible = min(max(1, appState.sessions.count), 5)
-            let density = SessionListDensity(storedValue: UserDefaults.standard.string(forKey: SettingsKey.sessionListDensity) ?? SettingsDefaults.sessionListDensity)
+            let style = InterfaceStyle(storedValue: UserDefaults.standard.string(forKey: SettingsKey.interfaceStyle) ?? SettingsDefaults.interfaceStyle)
+            let density: SessionListDensity = style.isMinimal
+                ? .minimal
+                : SessionListDensity(storedValue: UserDefaults.standard.string(forKey: SettingsKey.sessionListDensity) ?? SettingsDefaults.sessionListDensity)
             let rowHeight: CGFloat = switch density {
             case .minimal: 36
             case .compact: 44
@@ -488,14 +492,19 @@ struct NotchPanelView: View {
     }
 
     /// Room the collapsed right wing lacks to clear the notch; 0 whenever it fits.
+    /// On notched displays with menu bar icon avoidance enabled, capped so the
+    /// island silhouette never paints over third-party status bar badges.
     private var rightWingReserve: CGFloat {
         guard showBar, !shouldShowExpanded else { return 0 }
-        return CompactRightWingLayout.missing(
+        let raw = CompactRightWingLayout.missing(
             contentWidth: rightWingWidth,
             wing: compactWingWidth,
             statusExtra: collapsedStatusExtra,
             hasNotch: hasNotch
         )
+        guard hasNotch, let maxW = appState.notchedRightWingMaxWidth else { return raw }
+        let maxReserve = max(0, maxW - (compactWingWidth + collapsedStatusExtra / 2))
+        return min(raw, maxReserve)
     }
 
     /// The panel window's width (matches PanelWindowController.panelSize).
@@ -1100,6 +1109,8 @@ private struct CompactLeftWing: View {
     @AppStorage(SettingsKey.defaultSource) private var settingsDefaultSource = SettingsDefaults.defaultSource
     @AppStorage(SettingsKey.showClaudeQuota) private var showClaudeQuota = SettingsDefaults.showClaudeQuota
     @AppStorage(SettingsKey.claudeQuotaChip) private var claudeQuotaChip = SettingsDefaults.claudeQuotaChip
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
 
     private var displaySession: SessionSnapshot? {
         guard let sid = appState.primaryDisplaySessionId else { return nil }
@@ -1140,7 +1151,8 @@ private struct CompactLeftWing: View {
                     .transition(.opacity)
                     .animation(.easeInOut(duration: 0.2), value: displaySource)
 
-                if let limit = QuotaChip.limit(appState: appState, enabled: showClaudeQuota, modeRaw: claudeQuotaChip),
+                if !isMinimalStyle,
+                   let limit = QuotaChip.limit(appState: appState, enabled: showClaudeQuota, modeRaw: claudeQuotaChip),
                    let snapshot = appState.claudeQuota.snapshot {
                     // Plan-limit chip beside the mascot when Claude quota chip is enabled.
                     QuotaChip(
@@ -1408,6 +1420,8 @@ private struct CompactRightWing: View {
     @AppStorage(SettingsKey.quietHoursStart) private var quietHoursStart = SettingsDefaults.quietHoursStart
     @AppStorage(SettingsKey.quietHoursEnd) private var quietHoursEnd = SettingsDefaults.quietHoursEnd
     @AppStorage(SettingsKey.showUnreadBadge) private var showUnreadBadge = SettingsDefaults.showUnreadBadge
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
     /// Holds fast tool verbs (e.g. 20ms `read_file`/`edit_file`) for at least 0.6s
     /// so the user can actually see `阅读中` / `编辑中` glide on the right wing
     /// instead of flashing invisibly back to `思考中`.
@@ -1494,6 +1508,20 @@ private struct CompactRightWing: View {
     private var hasUnreadDot: Bool {
         (showUnreadBadge && appState.unreadSessionCount > 0) || appState.glanceCompletionActive
     }
+    /// Hides verbose activity verb text when Minimal style is enabled or when
+    /// a notched display's right side is crowded by third-party menu bar icons.
+    private var shouldShowCompactWorkingText: Bool {
+        guard !isMinimalStyle, compactWorkingText != nil else { return false }
+        guard hasNotch, let maxW = appState.notchedRightWingMaxWidth else { return true }
+        let hasWaitingIcon = appState.hiddenPendingQuestionSessionId != nil
+            || appState.followUps.hintActive
+            || appState.status == .waitingApproval
+            || appState.status == .waitingQuestion
+        let needed: CGFloat = (hasUnreadDot ? 72 : 58)
+            + (hasWaitingIcon ? 16 : 0)
+            + (inQuietHours ? 14 : 0)
+        return maxW >= needed
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -1501,7 +1529,7 @@ private struct CompactRightWing: View {
                 ExpandedHeaderControls(appState: appState, soundEnabled: $soundEnabled)
             } else {
                 // Quiet hours active — explains why event sounds are silent.
-                if inQuietHours {
+                if inQuietHours && !isMinimalStyle {
                     Image(systemName: "moon.fill")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(.white.opacity(0.5))
@@ -1532,23 +1560,26 @@ private struct CompactRightWing: View {
                         .modifier(WaitingBadgePulse())
                 }
 
-                if let workingLabel = compactWorkingText {
+                if shouldShowCompactWorkingText, let workingLabel = compactWorkingText {
                     SlidingActivityStatusLabel(
                         text: workingLabel,
                         color: compactWorkingColor
                     )
                 }
 
-                // Clean green dot for unread / newly completed conversations
-                // (always visible on the right wing whenever unread replies exist,
-                // even while another conversation is actively working).
-                if hasUnreadDot {
+                // Clean status dot: glowing green for unread/newly completed replies,
+                // or tinted activity dot when working text is hidden (Minimal style
+                // or crowded notched menu bar) so live activity stays visible.
+                if hasUnreadDot || (!shouldShowCompactWorkingText && compactWorkingText != nil) {
+                    let dotColor = hasUnreadDot
+                        ? Color(red: 0.34, green: 0.96, blue: 0.50)
+                        : compactWorkingColor
                     ZStack {
                         Circle()
-                            .fill(Color(red: 0.34, green: 0.96, blue: 0.50).opacity(0.26))
+                            .fill(dotColor.opacity(0.26))
                             .frame(width: 11, height: 11)
                         Circle()
-                            .fill(Color(red: 0.34, green: 0.96, blue: 0.50))
+                            .fill(dotColor)
                             .frame(width: 6.5, height: 6.5)
                     }
                 }
@@ -4092,6 +4123,7 @@ private struct SessionListView: View {
     @AppStorage(SettingsKey.showUsageStats) private var showUsageStats = SettingsDefaults.showUsageStats
     @AppStorage(SettingsKey.showClaudeQuota) private var showClaudeQuota = SettingsDefaults.showClaudeQuota
     @AppStorage(SettingsKey.sessionListDensity) private var densityRaw = SettingsDefaults.sessionListDensity
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
     @AppStorage(SettingsKey.contentFontSize) private var contentFontSize = SettingsDefaults.contentFontSize
     @AppStorage(SettingsKey.showProjectName) private var showProjectName = SettingsDefaults.showProjectName
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -4108,7 +4140,11 @@ private struct SessionListView: View {
 
     private var density: SessionListDensity {
         // The completion card is one full card whatever the setting.
-        onlySessionId == nil ? SessionListDensity(storedValue: densityRaw) : .comfortable
+        guard onlySessionId == nil else { return .comfortable }
+        if InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal {
+            return .minimal
+        }
+        return SessionListDensity(storedValue: densityRaw)
     }
 
     /// Pinned first, then newest main conversation creation time (`startTime` descending) —
@@ -5611,6 +5647,8 @@ private struct SessionCard: View {
     @AppStorage(SettingsKey.showSessionRecap) private var showSessionRecap = SettingsDefaults.showSessionRecap
     @AppStorage(SettingsKey.showModelLabel) private var showModelLabel = SettingsDefaults.showModelLabel
     @AppStorage(SettingsKey.showProjectName) private var showProjectName = SettingsDefaults.showProjectName
+    @AppStorage(SettingsKey.interfaceStyle) private var interfaceStyleRaw = SettingsDefaults.interfaceStyle
+    private var isMinimalStyle: Bool { InterfaceStyle(storedValue: interfaceStyleRaw).isMinimal }
     private var fontSize: CGFloat { CGFloat(contentFontSize) }
     private var aiLineLimit: Int? { aiMessageLines > 0 ? aiMessageLines : nil }
     private var approvalQueueIndex: Int? {
@@ -5767,7 +5805,7 @@ private struct SessionCard: View {
                             .transition(.opacity)
                     } else {
                         HStack(spacing: 5) {
-                            if showToolStatus, let tool = session.currentTool, session.status != .idle {
+                            if !isMinimalStyle, showToolStatus, let tool = session.currentTool, session.status != .idle {
                                 Text(ToolNameDisplay.localizedActivityVerb(tool: tool, status: session.status))
                                     .font(.system(size: max(9.5, fontSize - 0.5), weight: .medium))
                                     .foregroundStyle(.white.opacity(0.56))
@@ -6470,8 +6508,8 @@ private struct SessionCard: View {
                 shape.strokeBorder(accentColor.opacity(0.92), lineWidth: 1.5)
             } else if isUnread {
                 shape.strokeBorder(
-                    Self.unreadFrameColor.opacity(hovering ? 1.0 : 0.85),
-                    lineWidth: 1.5
+                    Self.unreadFrameColor.opacity(hovering ? 0.78 : 0.48),
+                    lineWidth: 1.0
                 )
             } else if isGlassSurface {
                 shape.strokeBorder(

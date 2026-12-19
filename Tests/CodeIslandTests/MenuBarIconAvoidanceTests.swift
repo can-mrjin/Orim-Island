@@ -75,4 +75,31 @@ final class MenuBarIconAvoidanceTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(x, screenMinX)
         XCTAssertLessThanOrEqual(x + 200, screenMaxX)
     }
+
+    func testMaxRightWingWidthReturnsNilWhenRightSideIsClear() {
+        let maxW = MenuBarIconAvoidance.maxRightWingWidth(
+            notchRightX: 850,
+            occupied: [100...300, 400...700],
+            screenMaxX: 1512
+        )
+        XCTAssertNil(maxW)
+    }
+
+    func testMaxRightWingWidthUsesNearestIconToRightOfNotch() {
+        let maxW = MenuBarIconAvoidance.maxRightWingWidth(
+            notchRightX: 850,
+            occupied: [1050...1100, 910...940],
+            screenMaxX: 1512
+        )
+        XCTAssertEqual(maxW, 910 - 850 - MenuBarIconAvoidance.margin)
+    }
+
+    func testMaxRightWingWidthClampsToZeroWhenIconOverlapsNotchEdge() {
+        let maxW = MenuBarIconAvoidance.maxRightWingWidth(
+            notchRightX: 850,
+            occupied: [840...880],
+            screenMaxX: 1512
+        )
+        XCTAssertEqual(maxW, 0)
+    }
 }

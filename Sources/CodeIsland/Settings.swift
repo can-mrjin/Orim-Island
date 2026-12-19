@@ -106,6 +106,7 @@ enum SettingsKey {
     static let maxPanelHeight = "maxPanelHeight"
     static let maxVisibleSessions = "maxVisibleSessions"
     static let sessionListDensity = "sessionListDensity"  // SessionListDensity raw value: "comfortable" | "compact" | "minimal"
+    static let interfaceStyle = "interfaceStyle"          // InterfaceStyle raw value: "standard" | "minimal"
     static let panelMaterialMode = "panelMaterialMode"    // PanelMaterialMode raw value: "pureBlack" | "vibrancy" | "liquidGlass"
     static let preferredGlassMaterial = "preferredGlassMaterial" // "liquidGlass" | "vibrancy"
     static let panelOpacity = "panelOpacity"              // Double in 0.25...1.00
@@ -264,6 +265,7 @@ struct SettingsDefaults {
     static let maxPanelHeight = 560
     static let maxVisibleSessions = 5
     static let sessionListDensity = SessionListDensity.comfortable.rawValue
+    static let interfaceStyle = InterfaceStyle.standard.rawValue
     static let panelMaterialMode = PanelMaterialMode.pureBlack.rawValue
     static let preferredGlassMaterial = PanelMaterialMode.vibrancy.rawValue
     static let panelOpacity: Double = 0.78
