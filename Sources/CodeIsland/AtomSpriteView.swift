@@ -45,31 +45,57 @@ private struct AtomSpriteMeta: Decodable {
 
 private struct AtomSpriteSheet {
     let frames: [CGImage]
-    let durationsSec: [Double]
     let loopStart: Int
     let loopEnd: Int
+    /// Cumulative end times (seconds) for frames in `loopStart...loopEnd`.
+    let loopCumulativeEnd: [Double]
+    let loopTotalDuration: Double
+
+    init(frames: [CGImage], durationsSec: [Double], loopStart: Int, loopEnd: Int) {
+        self.frames = frames
+        let start = max(0, min(loopStart, max(0, frames.count - 1)))
+        let end = max(start, min(loopEnd, max(0, frames.count - 1)))
+        self.loopStart = start
+        self.loopEnd = end
+
+        var total = 0.0
+        var ends: [Double] = []
+        if !frames.isEmpty {
+            ends.reserveCapacity(end - start + 1)
+            for idx in start...end {
+                let d = durationsSec.indices.contains(idx) ? durationsSec[idx] : 0.1
+                total += d
+                ends.append(total)
+            }
+        }
+        self.loopCumulativeEnd = ends
+        self.loopTotalDuration = total
+    }
 
     func frameIndex(at elapsed: Double) -> Int {
         guard !frames.isEmpty else { return 0 }
-        let start = max(0, min(loopStart, frames.count - 1))
-        let end = max(start, min(loopEnd, frames.count - 1))
-        let loopSlice = start...end
-        let total = loopSlice.reduce(0.0) { $0 + (durationsSec.indices.contains($1) ? durationsSec[$1] : 0.1) }
-        guard total > 0 else { return start }
-        var t = elapsed.truncatingRemainder(dividingBy: total)
-        if t < 0 { t += total }
-        for idx in loopSlice {
-            let d = durationsSec.indices.contains(idx) ? durationsSec[idx] : 0.1
-            if t < d { return idx }
-            t -= d
+        guard loopTotalDuration > 0, !loopCumulativeEnd.isEmpty else { return loopStart }
+        var t = elapsed.truncatingRemainder(dividingBy: loopTotalDuration)
+        if t < 0 { t += loopTotalDuration }
+        // Binary search on cumulative end times
+        var lo = 0
+        var hi = loopCumulativeEnd.count - 1
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if t < loopCumulativeEnd[mid] {
+                hi = mid
+            } else {
+                lo = mid + 1
+            }
         }
-        return end
+        return loopStart + lo
     }
 }
 
 private enum AtomSpriteCache {
     private static let lock = NSLock()
     private static var cache: [String: AtomSpriteSheet] = [:]
+    private static var missingKeys: Set<String> = []
 
     static func sheet(skin: AtomSkin, state: String) -> AtomSpriteSheet? {
         guard skin.isSpriteSkin else { return nil }
@@ -79,9 +105,18 @@ private enum AtomSpriteCache {
             lock.unlock()
             return hit
         }
+        if missingKeys.contains(key) {
+            lock.unlock()
+            return nil
+        }
         lock.unlock()
 
-        guard let loaded = loadSheet(skin: skin.rawValue, state: state) else { return nil }
+        guard let loaded = loadSheet(skin: skin.rawValue, state: state) else {
+            lock.lock()
+            missingKeys.insert(key)
+            lock.unlock()
+            return nil
+        }
         lock.lock()
         cache[key] = loaded
         lock.unlock()
@@ -134,8 +169,9 @@ private enum AtomSpriteCache {
         var maxX = -1
         var maxY = -1
 
-        // Sample up to 12 evenly spaced frames to compute the union content box quickly.
-        let step = max(1, frames.count / 12)
+        // Sample up to 10 evenly spaced frames with 2px stride (4x fewer pixel reads)
+        // to compute the union content box quickly without losing crop accuracy.
+        let step = max(1, frames.count / 10)
         for idx in stride(from: 0, to: frames.count, by: step) {
             let img = frames[idx]
             guard let data = img.dataProvider?.data,
@@ -143,9 +179,9 @@ private enum AtomSpriteCache {
             let bpp = img.bitsPerPixel / 8
             guard bpp >= 4 else { continue }
             let bpr = img.bytesPerRow
-            for y in 0..<img.height {
+            for y in stride(from: 0, to: img.height, by: 2) {
                 let rowBase = y * bpr
-                for x in 0..<img.width {
+                for x in stride(from: 0, to: img.width, by: 2) {
                     if ptr[rowBase + x * bpp + (bpp - 1)] > 16 {
                         if x < minX { minX = x }
                         if x > maxX { maxX = x }
@@ -157,7 +193,7 @@ private enum AtomSpriteCache {
         }
 
         guard maxX >= minX, maxY >= minY else { return frames }
-        let pad = 2
+        let pad = 3
         let x0 = max(0, minX - pad)
         let y0 = max(0, minY - pad)
         let x1 = min(width - 1, maxX + pad)

@@ -251,6 +251,8 @@ class PanelWindowController: NSObject, NSWindowDelegate {
     private var localMouseMoveMonitor: Any?
     private var localKeyDownMonitor: Any?
     private var lastChosenScreenSignature = ""
+    private var lastRightWingClearanceCheckAt: CFTimeInterval = 0
+    private var lastRightWingClearanceSignature: String = ""
     private var isAnimatingScreenHop = false
     private var pendingForcedRebuild = false
     private var dragStartMouseX: CGFloat?
@@ -601,7 +603,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         self.stageView = stage
         panel.contentView = stage
         lastChosenScreenSignature = ScreenDetector.signature(for: screen)
-        updateNotchedRightWingClearance(for: screen)
+        updateNotchedRightWingClearance(for: screen, force: true)
         panel.setFrame(panelFrame(for: screen), display: true)
     }
 
@@ -837,7 +839,17 @@ class PanelWindowController: NSObject, NSWindowDelegate {
 
     /// Computes horizontal room to the right of a hardware notch before hitting
     /// the nearest visible third-party status bar item (e.g. macOS 27.3 badges).
-    private func updateNotchedRightWingClearance(for screen: NSScreen) {
+    private func updateNotchedRightWingClearance(for screen: NSScreen, force: Bool = false) {
+        let now = CACurrentMediaTime()
+        let sig = ScreenDetector.signature(for: screen)
+        if !force,
+           sig == lastRightWingClearanceSignature,
+           now - lastRightWingClearanceCheckAt < 2.0 {
+            return
+        }
+        lastRightWingClearanceCheckAt = now
+        lastRightWingClearanceSignature = sig
+
         let newValue: CGFloat?
         if SettingsManager.shared.avoidMenuBarIcons,
            ScreenDetector.screenHasNotch(screen) {
