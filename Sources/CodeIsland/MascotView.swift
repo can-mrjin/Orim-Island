@@ -24,6 +24,8 @@ struct MascotView: View {
     var animate: Bool = true
     /// Optional active tool name (used by Clawd to pick coding laptop vs typing scene).
     var toolName: String? = nil
+    /// Set to `true` for completed/unread idle cards so Clawd celebrates instead of sleeping.
+    var isCompleted: Bool = false
     @AppStorage(SettingsKey.mascotSpeed) private var speedPct = SettingsDefaults.mascotSpeed
     @ObservedObject private var animationGate = MascotAnimationGate.shared
 
@@ -83,7 +85,7 @@ struct MascotView: View {
             case "dsh":
                 DeepSeekView(status: status, size: size)
             default:
-                ClawdView(status: status, size: size, isCodingTool: Self.isCodingToolName(toolName))
+                ClawdView(status: status, size: size, isCodingTool: Self.isCodingToolName(toolName), isCompleted: isCompleted)
             }
         }
         .environment(\.mascotSpeed, Double(speedPct) / 100.0)

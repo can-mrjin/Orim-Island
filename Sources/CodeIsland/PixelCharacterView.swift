@@ -6,6 +6,7 @@ struct ClawdView: View {
     let status: MascotAgentStatus
     var size: CGFloat = 27
     var isCodingTool: Bool = false
+    var isCompleted: Bool = false
 
     // Colors from clawd-on-desk & abderrahimghazali/clawd-pet (MIT)
     private static let bodyC        = Color(red: 0.871, green: 0.533, blue: 0.427) // #DE886D
@@ -26,12 +27,18 @@ struct ClawdView: View {
     private static let bubbleBg     = Color(red: 0.925, green: 0.937, blue: 0.945) // #ECEFF1
     private static let approveGreen = Color(red: 0.298, green: 0.686, blue: 0.314) // #4CAF50
     private static let denyRed      = Color(red: 0.937, green: 0.325, blue: 0.314) // #EF5350
+    private static let sleepBlue    = Color(red: 0.475, green: 0.525, blue: 0.796) // #7986CB
+    private static let clapGold     = Color(red: 1.000, green: 0.843, blue: 0.000) // #FFD700
 
     var body: some View {
         ZStack {
             switch status {
             case .idle:
-                sleepScene
+                if isCompleted {
+                    clappingScene
+                } else {
+                    sleepScene
+                }
             case .processing:
                 thinkingScene
             case .running:
@@ -138,54 +145,124 @@ struct ClawdView: View {
     }
 
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-    // SLEEP — sploot pose, breathing, floating z's
+    // SLEEP — adapted from abderrahimghazali/clawd-pet `clawd-sleeping.svg` (MIT)
+    // Upright resting Clawd, gentle breathe, closed eyes, floating lavender pixel Z's.
     // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
     private var sleepScene: some View {
-        ZStack {
-            // Character body (behind) — 8fps: breathing/blinking needs no more,
-            // and the idle panel is the always-visible steady state (#14 heat).
-            gatedTimeline(every: 0.12) { t in
-                sleepCanvas(t: t)
-            }
-
-            // Z's — continuous float-up loop, staggered timing
-            gatedTimeline(every: 0.12) { t in
-                floatingZs(t: t)
-            }
+        gatedTimeline(every: 0.10, staticTime: 0.6) { t in
+            sleepCanvas(t: t)
         }
-    }
-
-    private func floatingZs(t: Double) -> some View {
-        ZStack {
-            ForEach(0..<3, id: \.self) { i in
-                floatingZ(t: t, index: i)
-            }
-        }
-    }
-
-    private func floatingZ(t: Double, index: Int) -> some View {
-        let ci = Double(index)
-        let cycle = 2.8 + ci * 0.3
-        let delay = ci * 0.9
-        let phase = ((t - delay).truncatingRemainder(dividingBy: cycle)) / cycle
-        let p = max(0, phase)
-        let fontSize = max(6, size * CGFloat(0.18 + p * 0.10))
-        let baseOpacity = 0.7 - ci * 0.1
-        let opacity = p < 0.8 ? baseOpacity : (1.0 - p) * 3.5 * baseOpacity
-        let xOff = size * CGFloat(0.08 + ci * 0.06 + sin(p * .pi * 2) * 0.03)
-        let yOff = -size * CGFloat(0.15 + p * 0.38)
-        return MascotSleepZ(fontSize: fontSize, fullSize: max(6, size * CGFloat(0.18 + 0.10)), color: .white, opacity: opacity)
-            .offset(x: xOff, y: yOff)
     }
 
     private func sleepCanvas(t: Double) -> some View {
-        // Asymmetric breath (quick inhale, slow exhale, rest) reads far more
-        // alive than the old symmetric sin pulse.
-        let breathe = MascotMotion.breathe(t, period: 4.5)
+        let breatheP = 0.5 - 0.5 * cos(t * 2 * .pi / 3.0)
+        let scaleX = CGFloat(1.0 + 0.03 * breatheP)
+        let scaleY = CGFloat(1.0 - 0.07 * breatheP)
+
+        func zState(delay: Double) -> (opacity: Double, dx: CGFloat, dy: CGFloat) {
+            var p = ((t - delay).truncatingRemainder(dividingBy: 3.0)) / 3.0
+            if p < 0 { p += 1 }
+            let op = p < 0.25 ? (p / 0.25) : max(0, 1.0 - (p - 0.25) / 0.75)
+            let eased = 1.0 - pow(1.0 - p, 2)
+            return (op, CGFloat(3.0 * eased), CGFloat(2.0 - 8.0 * eased))
+        }
+        let z1 = zState(delay: 0.0)
+        let z2 = zState(delay: -1.0)
+        let z3 = zState(delay: -2.0)
 
         return Canvas { c, sz in
-            let v = V(sz, svgW: 17, svgH: 7, svgY0: 9)
-            drawSleeping(c, v: v, breathe: breathe, t: t)
+            let v = V(sz, svgW: 26, svgH: 23, svgX0: -1.0, svgY0: -7.0)
+
+            // Shadow
+            let shW = 9.0 * (1.0 + 0.08 * CGFloat(breatheP))
+            c.fill(Path(v.r(7.5 - shW / 2, 15, shW, 1)), with: .color(.black.opacity(0.45)))
+
+            // Upright sleeping Clawd with subtle breathing squash/stretch
+            let torsoW = 11.0 * scaleX
+            let torsoH = 7.0 * scaleY
+            let torsoX = 7.5 - torsoW / 2
+            let torsoY = 13.0 - torsoH
+            for x: CGFloat in [3, 5, 9, 11] {
+                c.fill(Path(v.r(x, 13, 1, 2)), with: .color(Self.bodyC))
+            }
+            c.fill(Path(v.r(torsoX, torsoY, torsoW, torsoH)), with: .color(Self.bodyC))
+            c.fill(Path(v.r(torsoX - 2, torsoY + torsoH * 0.43, 2, 2 * scaleY)), with: .color(Self.bodyC))
+            c.fill(Path(v.r(torsoX + torsoW, torsoY + torsoH * 0.43, 2, 2 * scaleY)), with: .color(Self.bodyC))
+
+            // Closed eyes
+            let eyeY = torsoY + torsoH * 0.43
+            c.fill(Path(v.r(4, eyeY, 2, 1)), with: .color(Self.eyeC))
+            c.fill(Path(v.r(9, eyeY, 2, 1)), with: .color(Self.eyeC))
+
+            // Floating lavender pixel Z's
+            let zs: [(CGFloat, CGFloat, (opacity: Double, dx: CGFloat, dy: CGFloat))] = [
+                (14, 2, z1),
+                (17, -2, z2),
+                (20, -6, z3),
+            ]
+            for (bx, by, st) in zs where st.opacity > 0.02 {
+                let col = Self.sleepBlue.opacity(st.opacity)
+                c.fill(Path(v.r(bx + st.dx, by + st.dy, 3, 1)), with: .color(col))
+                c.fill(Path(v.r(bx + 1 + st.dx, by + 1 + st.dy, 1, 1)), with: .color(col))
+                c.fill(Path(v.r(bx + st.dx, by + 2 + st.dy, 3, 1)), with: .color(col))
+            }
+        }
+    }
+
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    // CLAPPING — adapted from abderrahimghazali/clawd-pet `clawd-clapping.svg` (MIT)
+    // Shown on completed/unread cards: happy bounce, clapping arms, gold sparks.
+    // ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+    private var clappingScene: some View {
+        gatedTimeline(every: 0.05, staticTime: 0.2) { t in
+            clappingCanvas(t: t)
+        }
+    }
+
+    private func clappingCanvas(t: Double) -> some View {
+        let phase = t.truncatingRemainder(dividingBy: 0.4) / 0.4
+        let wave = sin(phase * .pi)
+        let bob = CGFloat(-1.0 * wave)
+        let armL = CGFloat(-20.0 + 40.0 * wave)
+        let armR = CGFloat(20.0 - 40.0 * wave)
+        let sparkOp = (phase > 0.35 && phase < 0.65) ? 1.0 : 0.0
+
+        let blP = t.truncatingRemainder(dividingBy: 3.0) / 3.0
+        let eyeScaleY: CGFloat = {
+            if blP >= 0.46 && blP <= 0.50 { return CGFloat(1.0 - 0.9 * ((blP - 0.46) / 0.04)) }
+            if blP > 0.50 && blP <= 0.54 { return CGFloat(0.1 + 0.9 * ((blP - 0.50) / 0.04)) }
+            return 1.0
+        }()
+
+        return Canvas { c, sz in
+            let v = V(sz, svgW: 17, svgH: 13, svgX0: -1.0, svgY0: 3.5)
+
+            // Shadow
+            c.fill(Path(v.r(3, 15, 9, 1)), with: .color(.black.opacity(0.45)))
+
+            // Gold clap sparks above head
+            if sparkOp > 0.01 {
+                let col = Self.clapGold.opacity(sparkOp)
+                c.fill(Path(v.r(6, 7, 1, 1)), with: .color(col))
+                c.fill(Path(v.r(8, 6, 1, 1)), with: .color(col))
+                c.fill(Path(v.r(7, 5, 1, 1)), with: .color(col))
+            }
+
+            // Body
+            for x: CGFloat in [3, 5, 9, 11] {
+                c.fill(Path(v.r(x, 13, 1, 2, dy: bob)), with: .color(Self.bodyC))
+            }
+            c.fill(Path(v.r(2, 6, 11, 7, dy: bob)), with: .color(Self.bodyC))
+            c.fill(armPath(v, x: 0, y: 9, w: 2, h: 2, pivotX: 1, pivotY: 10, angle: armL, dy: bob),
+                   with: .color(Self.bodyC))
+            c.fill(armPath(v, x: 13, y: 9, w: 2, h: 2, pivotX: 14, pivotY: 10, angle: armR, dy: bob),
+                   with: .color(Self.bodyC))
+
+            // Eyes
+            let eyeH = 2.0 * eyeScaleY
+            let eyeY = 8.0 + (2.0 - eyeH) / 2.0
+            c.fill(Path(v.r(4, eyeY, 1, eyeH, dy: bob)), with: .color(Self.eyeC))
+            c.fill(Path(v.r(10, eyeY, 1, eyeH, dy: bob)), with: .color(Self.eyeC))
         }
     }
 
