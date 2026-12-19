@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest an improvement, new agent integration, or UI enhancement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Target platform
+      options:
+        - macOS
+        - Windows
+        - Both macOS & Windows
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What workflow friction are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: Describe how you'd expect this feature to work.
+    validations:
+      required: true

@@ -33,7 +33,12 @@ jobs:
             echo "HOMEBREW_TAP_TOKEN not set; skipping."
             exit 0
           fi
-          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/can-mrjin/homebrew-tap.git" homebrew-tap
+          TAP_URL="https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/can-mrjin/homebrew-tap.git"
+          if ! git ls-remote "$TAP_URL" >/dev/null 2>&1; then
+            echo "can-mrjin/homebrew-tap is not reachable or does not exist yet; skipping."
+            exit 0
+          fi
+          git clone "$TAP_URL" homebrew-tap
           mkdir -p homebrew-tap/Casks
           cat > homebrew-tap/Casks/orim-island.rb <<'CASK_EOF'
           cask "orim-island" do
@@ -62,6 +67,8 @@ jobs:
           git commit -m "Update orim-island to ${VERSION}"
           git push
 
+  # Fallback for releases published manually via GitHub UI (tag pushes are
+  # handled directly by build-macos-arm-dmg.yml's publish-windows job).
   publish-windows:
     if: ${{ github.event.release.prerelease == false }}
     runs-on: windows-latest

@@ -36,6 +36,7 @@ final class PanelWindowControllerTests: XCTestCase {
         let host = NSView(frame: .zero)
         let stage = NotchSilhouetteStageView(hostingView: host)
         stage.animationSpeedProvider = { 1.0 }
+        stage.reduceMotionProvider = { false }
         stage.frame = NSRect(x: 0, y: 0, width: 640, height: 320)
         stage.layoutSubtreeIfNeeded()
 
@@ -107,6 +108,7 @@ final class PanelWindowControllerTests: XCTestCase {
         let host = NSView(frame: .zero)
         let stage = NotchSilhouetteStageView(hostingView: host)
         stage.animationSpeedProvider = { 1.0 }
+        stage.reduceMotionProvider = { false }
         stage.frame = NSRect(x: 0, y: 0, width: 680, height: 800)
         stage.layoutSubtreeIfNeeded()
 
@@ -160,6 +162,7 @@ final class PanelWindowControllerTests: XCTestCase {
         let host = NSView(frame: .zero)
         let stage = NotchSilhouetteStageView(hostingView: host)
         stage.animationSpeedProvider = { 1.0 }
+        stage.reduceMotionProvider = { false }
         stage.frame = NSRect(x: 0, y: 0, width: 780, height: 800)
         stage.layoutSubtreeIfNeeded()
 
@@ -316,6 +319,7 @@ final class PanelWindowControllerTests: XCTestCase {
         let host = NSView(frame: .zero)
         let stage = NotchSilhouetteStageView(hostingView: host)
         stage.animationSpeedProvider = { 1.0 }
+        stage.reduceMotionProvider = { false }
         stage.frame = NSRect(x: 0, y: 0, width: 780, height: 800)
         stage.layoutSubtreeIfNeeded()
 
@@ -374,6 +378,7 @@ final class PanelWindowControllerTests: XCTestCase {
         let host = NSView(frame: .zero)
         let stage = NotchSilhouetteStageView(hostingView: host)
         stage.animationSpeedProvider = { 1.0 }
+        stage.reduceMotionProvider = { false }
         stage.frame = NSRect(x: 0, y: 0, width: 780, height: 800)
         stage.layoutSubtreeIfNeeded()
 

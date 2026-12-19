@@ -308,6 +308,9 @@ final class NotchSilhouetteStageView: NSView {
     /// Speed multiplier provider (defaults to `SettingsManager.shared.notchAnimationSpeed`).
     var animationSpeedProvider: @MainActor () -> Double = { SettingsManager.shared.notchAnimationSpeed }
 
+    /// Reduce-motion provider (defaults to the system Accessibility setting; injectable for tests).
+    var reduceMotionProvider: () -> Bool = { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
     /// Fired on `.mouseEntered`, `.mouseMoved`, `.mouseExited` even when the
     /// panel is not the key window (`.activeAlways`).
     var onPointerActivity: (() -> Void)?
@@ -598,7 +601,7 @@ final class NotchSilhouetteStageView: NSView {
             && previous != nil
             && bounds.width > 1
             && bounds.height > 1
-            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            && !reduceMotionProvider()
 
         guard shouldAnimate, let start = previous else {
             activeFlight = nil

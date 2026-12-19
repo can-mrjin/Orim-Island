@@ -2,8 +2,8 @@
 set -euo pipefail
 
 # Increments the beta prerelease suffix in Resources/Info.plist:
-#   1.2.1-beta.1 -> 1.2.1-beta.2
-#   1.2.0        -> 1.2.1-beta.1
+#   1.0.3-beta.1 -> 1.0.3-beta.2
+#   1.0.2        -> 1.0.3-beta.1
 #
 # Usage: ./scripts/bump-beta-version.sh [explicit-version]
 

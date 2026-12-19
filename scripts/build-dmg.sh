@@ -77,10 +77,10 @@ case "$BUILD_ARCH" in
 esac
 chmod +x "$CONTENTS_DIR/MacOS/Orim Island" "$CONTENTS_DIR/Helpers/codeisland-bridge"
 
-# Write Info.plist (use Resources/Info.plist as base, update version)
-CURRENT_VER=$(defaults read "$REPO_ROOT/Resources/Info.plist" CFBundleShortVersionString)
-sed -e "s/<string>${CURRENT_VER}<\/string>/<string>${VERSION}<\/string>/g" \
-    "$REPO_ROOT/Resources/Info.plist" > "$CONTENTS_DIR/Info.plist"
+# Write Info.plist (use Resources/Info.plist as base, update version keys precisely)
+cp "$REPO_ROOT/Resources/Info.plist" "$CONTENTS_DIR/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION}" "$CONTENTS_DIR/Info.plist"
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VERSION}" "$CONTENTS_DIR/Info.plist"
 
 # Compile app icon and asset catalog. On macOS < 26 runners (e.g. GitHub
 # Actions macos-15 with Xcode 26+), `actool` crashes in `AssetCatalogAgent-

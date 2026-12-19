@@ -4,6 +4,18 @@ All notable changes to Orim Island are documented in this file.
 
 Orim Island is built on the MIT-licensed foundation of [wxtsky/CodeIsland](https://github.com/wxtsky/CodeIsland).
 
+## [v1.0.2] - 2026-12-15
+
+### English
+- **Keyboard Navigation & VSync Frosted Glass**: Added keyboard session navigation, synchronized frosted glass backdrop rendering during silhouette flights, and refined hover and panel appearance polish.
+- **Google Antigravity Integration Hardening**: Improved Antigravity IDE jumping and Hub sidebar focus, stripped the redundant `PreToolUse` hook, stabilized the settings opacity slider, and hardened session title storage (`v1.0.1-beta.4`–`v1.0.1-beta.5`).
+- **CI & Release Automation**: Enabled automated tag-triggered GitHub Releases for macOS ARM64 DMGs, selected Xcode 26+ reliably in CodeQL, and adjusted silhouette expand timings (`0.24s / 0.26s / 0.32s`).
+
+### 中文
+- **键盘导航与VSync毛玻璃同步**：新增会话列表键盘导航，优化刘海轮廓动画期间的毛玻璃背景同步，打磨悬停与面板外观细节。
+- **Google Antigravity集成加固**：完善Antigravity IDE跳转与Hub侧栏聚焦，移除多余的`PreToolUse` hook，修复设置页不透明度滑块稳定性，加固会话标题持久化（涵盖`v1.0.1-beta.4`至`v1.0.1-beta.5`）。
+- **CI与发布自动化**：支持`v*` tag自动构建并发布macOS ARM64 DMG，修复CodeQL的Xcode 26+选择逻辑，调整轮廓展开动效时长（`0.24s / 0.26s / 0.32s`）。
+
 ## [v1.0.0] - 2026-12-03
 
 ### English

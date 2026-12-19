@@ -1,0 +1,46 @@
+name: Bug report
+description: Report a crash, visual glitch, or unexpected behavior in Orim Island
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - macOS (Apple Silicon)
+        - Windows 10/11 (x64)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Orim Island version
+      placeholder: e.g. v1.0.2
+    validations:
+      required: true
+  - type: input
+    id: agent
+    attributes:
+      label: AI coding agent & version
+      placeholder: e.g. Claude Code, Codex CLI, Cursor, Google Antigravity
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug and expected behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open ...
+        2. Run ...
+        3. See error ...
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Paste relevant logs or attach a screenshot/recording if possible.

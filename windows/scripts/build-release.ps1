@@ -1,6 +1,7 @@
 param(
     [string]$Configuration = "Release",
-    [string]$Runtime = "win-x64"
+    [string]$Runtime = "win-x64",
+    [string]$Version = ""
 )
 
 $ErrorActionPreference = "Stop"
@@ -19,27 +20,31 @@ foreach ($target in @($staging, $bridgeStaging)) {
 New-Item -ItemType Directory -Path $staging -Force | Out-Null
 New-Item -ItemType Directory -Path $bridgeStaging -Force | Out-Null
 
+[xml]$props = Get-Content -LiteralPath (Join-Path $root "Directory.Build.props") -Raw
+if ([string]::IsNullOrWhiteSpace($Version)) {
+    $Version = [string]$props.Project.PropertyGroup.Version
+}
+if ([string]::IsNullOrWhiteSpace($Version)) { $Version = "1.0.0" }
+$versionProp = "-p:Version=$Version"
+
 dotnet publish (Join-Path $root "CodeIsland.Windows\CodeIsland.Windows.csproj") `
-    -c $Configuration -r $Runtime --self-contained false -o $staging
+    -c $Configuration -r $Runtime --self-contained false $versionProp -o $staging
 if ($LASTEXITCODE -ne 0) { throw "Desktop publish failed with exit code $LASTEXITCODE" }
 
 dotnet publish (Join-Path $root "CodeIsland.Bridge\CodeIsland.Bridge.csproj") `
-    -c $Configuration -r $Runtime --self-contained false -o $bridgeStaging
+    -c $Configuration -r $Runtime --self-contained false $versionProp -o $bridgeStaging
 if ($LASTEXITCODE -ne 0) { throw "Bridge publish failed with exit code $LASTEXITCODE" }
 
 foreach ($name in @("CodeIsland.Bridge.exe", "CodeIsland.Bridge.dll", "CodeIsland.Bridge.deps.json", "CodeIsland.Bridge.runtimeconfig.json")) {
     Copy-Item -LiteralPath (Join-Path $bridgeStaging $name) -Destination (Join-Path $staging $name) -Force
 }
 
-[xml]$props = Get-Content -LiteralPath (Join-Path $root "Directory.Build.props") -Raw
-$version = [string]$props.Project.PropertyGroup.Version
-if ([string]::IsNullOrWhiteSpace($version)) { $version = "1.0.0" }
-$zip = Join-Path $artifacts "Orim-Island-Windows-$version-$Runtime.zip"
+$zip = Join-Path $artifacts "Orim-Island-Windows-$Version-$Runtime.zip"
 if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
 Compress-Archive -Path (Join-Path $staging "*") -DestinationPath $zip -CompressionLevel Optimal
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
 $manifest = [ordered]@{
-    version = $version
+    version = $Version
     runtime = $Runtime
     framework = "net8.0-windows"
     selfContained = $false
