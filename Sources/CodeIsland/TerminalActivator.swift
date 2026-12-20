@@ -2220,21 +2220,24 @@ struct TerminalActivator {
 
             guard hasAX, (!candidates.isEmpty || query != nil) else { return }
 
-            // Targeted Hub lookup only (~20–60 nodes) — NEVER set AXEnhancedUserInterface
-            // or AXManualAccessibility, and NEVER touch Toggle Sidebar.
-            // Retry briefly while macOS finishes switching Spaces and exposing windows.
+            // Targeted Hub lookup only (~20–60 nodes). Chromium/Electron keeps its
+            // AXWebArea unexposed on freshly launched processes until accessibility
+            // is enabled once per process; enable it lazily ONLY when no Hub WebArea
+            // is found yet, and never click Toggle Sidebar or crawl the full tree.
             let appEl = AXUIElementCreateApplication(pid)
+            var didEnableAX = false
             var targetWindow: AXUIElement?
             var targetHub: AXUIElement?
             var searchBtn: AXUIElement?
 
-            for waitUs: useconds_t in [0, 80_000, 120_000, 160_000, 200_000, 260_000, 300_000] {
+            for waitUs: useconds_t in [0, 120_000, 180_000, 220_000, 260_000, 300_000, 350_000] {
                 if waitUs > 0 { usleep(waitUs) }
                 guard isCurrentActivationGeneration(generation) else { return }
                 guard let windows = antigravityWindows(of: appEl), !windows.isEmpty else { continue }
 
                 var foundHubWin: AXUIElement?
                 var foundHub: AXUIElement?
+                var foundHubURL: String?
                 for window in windows {
                     if let hubMatch = findAntigravityHubWebArea(in: window) {
                         if candidates.contains(where: { antigravityConversationLinkMatches(urlString: hubMatch.url, conversationId: $0) }) {
@@ -2245,8 +2248,10 @@ struct TerminalActivator {
                         if foundHub == nil {
                             foundHubWin = window
                             foundHub = hubMatch.element
+                            foundHubURL = hubMatch.url
                         }
-                    } else if let query,
+                    } else if candidates.isEmpty,
+                              let query,
                               let title = axStringAttribute(window, kAXTitleAttribute as CFString),
                               antigravityWindowTitleMatches(windowTitle: title, query: query) {
                         guard isCurrentActivationGeneration(generation) else { return }
@@ -2255,12 +2260,25 @@ struct TerminalActivator {
                     }
                 }
 
-                guard let win = foundHubWin, let hub = foundHub else { continue }
+                guard let win = foundHubWin, let hub = foundHub else {
+                    if !didEnableAX {
+                        didEnableAX = true
+                        // Electron 3x requires AXEnhancedUserInterface (even when it returns
+                        // kAXErrorNoValue) alongside AXManualAccessibility to expose AXWebArea.
+                        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+                        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+                    }
+                    continue
+                }
                 guard let query else {
                     AXUIElementPerformAction(win, kAXRaiseAction as CFString)
                     return
                 }
-                if let title = axStringAttribute(win, kAXTitleAttribute as CFString),
+                // Only short-circuit by window title when the Hub URL does not carry
+                // a distinct `/c/<id>` (prevents sticking on duplicate-titled threads).
+                let hasDistinctConversationURL = foundHubURL.map { extractAntigravityConversationId(from: $0) != nil } ?? false
+                if !hasDistinctConversationURL,
+                   let title = axStringAttribute(win, kAXTitleAttribute as CFString),
                    antigravityWindowTitleMatches(windowTitle: title, query: query) {
                     AXUIElementPerformAction(win, kAXRaiseAction as CFString)
                     return
