@@ -440,40 +440,11 @@ extension AppState {
     // MARK: - Antigravity Sidebar Title Backfill
 
     func backfillAntigravitySidebarTitlesIfNeeded(now: Date = Date()) {
-        guard !RuntimeEnvironment.isRunningTests && !RuntimeEnvironment.isIsolated else { return }
-        if antigravityTitleObserver == nil {
-            antigravityTitleObserver = NotificationCenter.default.addObserver(
-                forName: .codeIslandAntigravityTitlesObserved,
-                object: nil,
-                queue: .main
-            ) { [weak self] note in
-                guard let titles = note.userInfo?["titles"] as? [String: String] else { return }
-                Task { @MainActor [weak self] in
-                    self?.applyAntigravitySidebarTitles(titles)
-                }
-            }
-        }
-        let needsTitle = sessions.values.contains { snap in
-            Self.isAntigravitySource(snap.source)
-                && (snap.sessionTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        }
-        guard needsTitle,
-              !antigravityTitleScanInFlight,
-              now.timeIntervalSince(lastAntigravityTitleScan) >= Self.antigravityLinkScanCooldown else {
-            return
-        }
-        antigravityTitleScanInFlight = true
-        lastAntigravityTitleScan = now
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let titles = TerminalActivator.readOpenAntigravitySidebarTitles()
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.antigravityTitleScanInFlight = false
-                if !titles.isEmpty {
-                    self.applyAntigravitySidebarTitles(titles)
-                }
-            }
-        }
+        // Automatic AX sidebar title scanning is disabled: enabling
+        // `AXEnhancedUserInterface` / `AXManualAccessibility` and crawling
+        // Electron's AX tree stalls Google Antigravity whenever the session list
+        // expands. Titles come from `SessionTitleStore.antigravityTitle` instead.
+        _ = now
     }
 
     func applyAntigravitySidebarTitles(_ titles: [String: String]) {

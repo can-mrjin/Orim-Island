@@ -224,9 +224,11 @@ struct TerminalActivator {
             return
         }
         // Google Antigravity desktop app (Hub) keeps all conversations inside one Electron
-        // window; bring it forward immediately and select the matching `/c/<id>` link
-        // in its Sidebar via macOS Accessibility. Antigravity IDE (`com.google.antigravity-ide`)
-        // uses workspace-level IDE windows and falls through to `activateIDEWindow`.
+        // window and does not yet implement `antigravity://conversation/<id>`. Bring it
+        // forward immediately and switch via its native `Cmd+K` quick switcher without
+        // forcing Chromium AX tree materialization or popping open the Sidebar.
+        // Antigravity IDE (`com.google.antigravity-ide`) uses workspace-level IDE windows
+        // and falls through to `activateIDEWindow`.
         if shouldUseAntigravityHubActivation(session: session) {
             activateAntigravityConversation(
                 session: session,
@@ -1888,25 +1890,12 @@ struct TerminalActivator {
         return components[1]
     }
 
-    /// Reads `[conversationId.lowercased(): title]` from currently open Antigravity
-    /// Sidebar links via Accessibility when permission is already granted.
+    /// Disabled by default: forcing `AXEnhancedUserInterface` / `AXManualAccessibility`
+    /// and crawling up to 12,000 Electron AX nodes stalls Google Antigravity.
+    /// Titles are read cheaply from `~/.gemini/antigravity/annotations/<id>.pbtxt`
+    /// via `SessionTitleStore.antigravityTitle(sessionId:)` instead.
     static func readOpenAntigravitySidebarTitles() -> [String: String] {
-        guard hasAccessibilityPermission(prompt: false),
-              let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.antigravity").first else {
-            return [:]
-        }
-        let appEl = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        guard let windows = antigravityWindows(of: appEl) else { return [:] }
-        var titles: [String: String] = [:]
-        for window in windows {
-            guard let sidebar = findAntigravitySidebar(in: window) else { continue }
-            for (id, title) in collectAntigravitySidebarTitles(in: sidebar) where titles[id] == nil {
-                titles[id] = title
-            }
-        }
-        return titles
+        [:]
     }
 
     static func prioritizedAntigravityCollapsedGroupNames(
@@ -1960,6 +1949,104 @@ struct TerminalActivator {
         }
     }
 
+    /// Resolves the best exact conversation title for Antigravity's `Cmd+K` quick switcher.
+    /// Returns `nil` when no conversation title is known so jumping falls back cleanly
+    /// to plain window activation rather than selecting a random conversation.
+    static func antigravityQuickOpenQuery(
+        for session: SessionSnapshot,
+        sessionId: String?,
+        annotationsDir: String = NSHomeDirectory() + "/.gemini/antigravity/annotations"
+    ) -> String? {
+        if let raw = session.sessionTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty {
+            return raw
+        }
+        for candidateId in antigravityCandidateConversationIDs(session: session, sessionId: sessionId) {
+            if let resolved = SessionTitleStore.antigravityTitle(
+                sessionId: candidateId,
+                annotationsDir: annotationsDir
+            )?.title.trimmingCharacters(in: .whitespacesAndNewlines),
+               !resolved.isEmpty {
+                return resolved
+            }
+        }
+        return nil
+    }
+
+    /// True when an Antigravity Hub window title already displays the target conversation,
+    /// handling truncation suffixes such as `"Continue Optimization - O..."`.
+    static func antigravityWindowTitleMatches(windowTitle: String, query: String) -> Bool {
+        let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalizedQuery.isEmpty else { return false }
+
+        var cleanedTitle = windowTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wasTruncated = cleanedTitle.hasSuffix("...") || cleanedTitle.hasSuffix("…")
+        if cleanedTitle.hasSuffix("...") {
+            cleanedTitle = String(cleanedTitle.dropLast(3))
+        } else if cleanedTitle.hasSuffix("…") {
+            cleanedTitle = String(cleanedTitle.dropLast(1))
+        }
+        let normalizedTitle = cleanedTitle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalizedTitle.isEmpty, normalizedTitle != "antigravity" else { return false }
+
+        if normalizedTitle.contains(normalizedQuery) {
+            return true
+        }
+        // Handle truncated titles like "Mobile Interface Redesign..." matching
+        // "Mobile Interface Redesign Suggestion".
+        if wasTruncated {
+            let titlePrefix = normalizedTitle.components(separatedBy: " - ").first?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? normalizedTitle
+            if titlePrefix.count >= 6, normalizedQuery.hasPrefix(titlePrefix) {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func snapshotPasteboard(_ pasteboard: NSPasteboard) -> [[(NSPasteboard.PasteboardType, Data)]] {
+        guard let items = pasteboard.pasteboardItems else { return [] }
+        return items.map { item in
+            item.types.compactMap { type in
+                guard let data = item.data(forType: type) else { return nil }
+                return (type, data)
+            }
+        }
+    }
+
+    private static func restorePasteboard(
+        _ snapshot: [[(NSPasteboard.PasteboardType, Data)]],
+        to pasteboard: NSPasteboard,
+        expectedChangeCount: Int
+    ) {
+        guard pasteboard.changeCount == expectedChangeCount else { return }
+        pasteboard.clearContents()
+        guard !snapshot.isEmpty else { return }
+        let restored: [NSPasteboardItem] = snapshot.compactMap { entries in
+            guard !entries.isEmpty else { return nil }
+            let item = NSPasteboardItem()
+            for (type, data) in entries {
+                item.setData(data, forType: type)
+            }
+            return item
+        }
+        if !restored.isEmpty {
+            pasteboard.writeObjects(restored)
+        }
+    }
+
+    private static func postKeyStroke(keyCode: CGKeyCode, flags: CGEventFlags = []) {
+        guard let source = CGEventSource(stateID: .combinedSessionState) else { return }
+        if let down = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true) {
+            down.flags = flags
+            down.post(tap: .cghidEventTap)
+        }
+        if let up = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) {
+            up.flags = flags
+            up.post(tap: .cghidEventTap)
+        }
+    }
+
     private static func activateAntigravityConversation(
         session: SessionSnapshot,
         sessionId: String?,
@@ -1974,133 +2061,85 @@ struct TerminalActivator {
         if app.isHidden { app.unhide() }
         app.activate()
 
-        let candidates = antigravityCandidateConversationIDs(session: session, sessionId: sessionId)
-        guard !candidates.isEmpty else { return }
+        guard let query = antigravityQuickOpenQuery(for: session, sessionId: sessionId) else {
+            return
+        }
         guard hasAccessibilityPermission(prompt: false) else {
-            // Prompt the user to grant Accessibility permission instead of silently failing.
             _ = hasAccessibilityPermission(prompt: true)
             return
         }
         let pid = app.processIdentifier
-        let projectName: String? = {
-            guard let cwd = session.cwd, !cwd.isEmpty else { return nil }
-            let resolved = session.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
-            return resolved.isEmpty ? nil : resolved
-        }()
 
         DispatchQueue.global(qos: .userInteractive).async {
-            if !wasFrontmost,
-               isCurrentActivationGeneration(generation),
-               let appURL = Self.appURL(forBundleId: bundleId) {
-                let cfg = NSWorkspace.OpenConfiguration()
-                cfg.activates = true
-                NSWorkspace.shared.openApplication(at: appURL, configuration: cfg)
-            }
+            guard isCurrentActivationGeneration(generation) else { return }
 
+            // Lightweight window-title check only — NEVER set AXEnhancedUserInterface
+            // or AXManualAccessibility, and NEVER crawl Electron's DOM AX tree.
             let appEl = AXUIElementCreateApplication(pid)
-            // Electron/Chromium exposes its DOM accessibility tree asynchronously when
-            // AXEnhancedUserInterface or AXManualAccessibility is enabled.
-            AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-            AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-
-            let retryDelaysMicros: [useconds_t] = [0, 80_000, 140_000, 200_000, 260_000, 320_000]
-            var observedSidebars: [(window: AXUIElement, sidebar: AXUIElement)] = []
-
-            for delay in retryDelaysMicros {
-                if delay > 0 { usleep(delay) }
-                guard isCurrentActivationGeneration(generation) else { return }
-                guard let windows = antigravityWindows(of: appEl), !windows.isEmpty else { continue }
-
-                if let matchedWindow = windows.first(where: {
-                    windowWebAreaMatchesAnyConversation($0, candidates: candidates)
-                }) {
-                    guard isCurrentActivationGeneration(generation) else { return }
-                    AXUIElementPerformAction(matchedWindow, kAXRaiseAction as CFString)
-                    if let toggleBtn = findAntigravityToggleSidebarButton(in: matchedWindow),
-                       axBoolAttribute(toggleBtn, kAXFocusedAttribute as CFString) == true {
-                        blurAntigravityToggleSidebarButton(toggleBtn, in: matchedWindow)
-                    }
-                    return
-                }
-
-                observedSidebars = windows.compactMap { window in
-                    findAntigravitySidebar(in: window).map { (window, $0) }
-                }
-                guard !observedSidebars.isEmpty else { continue }
-                guard observedSidebars.contains(where: { sidebarHasHydratedContent($0.sidebar) }) else { continue }
-
-                if selectAntigravityConversation(
-                    in: observedSidebars,
-                    candidates: candidates,
-                    preferredProjectName: projectName,
-                    generation: generation
-                ) {
-                    return
-                }
-                break
-            }
-
-            // Never toggle an already-open Sidebar closed/open: check Toggle Sidebar's
-            // AXExpanded state first, and only temporarily expand if genuinely collapsed.
-            if observedSidebars.isEmpty, let windows = antigravityWindows(of: appEl) {
+            if let windows = antigravityWindows(of: appEl) {
                 for window in windows {
-                    guard isCurrentActivationGeneration(generation) else { return }
-                    guard windowHasLoadedAntigravityHub(window) else { continue }
-                    guard let toggleBtn = findAntigravityToggleSidebarButton(in: window) else { continue }
-                    let action = antigravitySidebarToggleAction(
-                        isExpanded: axBoolAttribute(toggleBtn, kAXExpandedAttribute as CFString)
-                    )
-                    switch action {
-                    case .waitForHydration:
-                        for waitUs: useconds_t in [200_000, 250_000, 300_000] {
-                            usleep(waitUs)
-                            guard isCurrentActivationGeneration(generation) else { return }
-                            if let sidebar = findAntigravitySidebar(in: window),
-                               sidebarHasHydratedContent(sidebar),
-                               selectAntigravityConversation(
-                                   in: [(window, sidebar)],
-                                   candidates: candidates,
-                                   preferredProjectName: projectName,
-                                   generation: generation
-                               ) {
-                                return
-                            }
-                        }
+                    if let title = axStringAttribute(window, kAXTitleAttribute as CFString),
+                       antigravityWindowTitleMatches(windowTitle: title, query: query) {
+                        guard isCurrentActivationGeneration(generation) else { return }
+                        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
                         return
-                    case .expandThenRestore:
-                        AXUIElementPerformAction(toggleBtn, kAXPressAction as CFString)
-                        for waitUs: useconds_t in [120_000, 160_000] {
-                            usleep(waitUs)
-                            guard isCurrentActivationGeneration(generation) else { return }
-                            if let sidebar = findAntigravitySidebar(in: window),
-                               sidebarHasHydratedContent(sidebar) {
-                                _ = selectAntigravityConversation(
-                                    in: [(window, sidebar)],
-                                    candidates: candidates,
-                                    preferredProjectName: projectName,
-                                    generation: generation
-                                )
-                                break
-                            }
-                        }
-                        usleep(120_000)
-                        if isCurrentActivationGeneration(generation),
-                           let restoreBtn = findAntigravityToggleSidebarButton(in: window),
-                           axBoolAttribute(restoreBtn, kAXExpandedAttribute as CFString) == true {
-                            AXUIElementPerformAction(restoreBtn, kAXPressAction as CFString)
-                            blurAntigravityToggleSidebarButton(restoreBtn, in: window)
-                            usleep(30_000)
-                            if isCurrentActivationGeneration(generation),
-                               axBoolAttribute(restoreBtn, kAXFocusedAttribute as CFString) == true {
-                                blurAntigravityToggleSidebarButton(restoreBtn, in: window)
-                            }
-                        }
-                        return
-                    case .skip:
-                        continue
                     }
                 }
             }
+
+            // Wait briefly for Antigravity to become frontmost so keystrokes never
+            // leak into the previously active app.
+            if !wasFrontmost {
+                var becameFrontmost = false
+                for _ in 0..<16 {
+                    guard isCurrentActivationGeneration(generation) else { return }
+                    if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
+                        becameFrontmost = true
+                        break
+                    }
+                    usleep(25_000)
+                }
+                guard becameFrontmost else { return }
+                usleep(50_000)
+            }
+
+            guard isCurrentActivationGeneration(generation),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+                return
+            }
+
+            var savedPasteboard: [[(NSPasteboard.PasteboardType, Data)]] = []
+            var expectedChangeCount = 0
+            DispatchQueue.main.sync {
+                let pb = NSPasteboard.general
+                savedPasteboard = snapshotPasteboard(pb)
+                pb.clearContents()
+                pb.setString(query, forType: .string)
+                expectedChangeCount = pb.changeCount
+            }
+
+            defer {
+                let snapshot = savedPasteboard
+                let expected = expectedChangeCount
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.14) {
+                    restorePasteboard(snapshot, to: NSPasteboard.general, expectedChangeCount: expected)
+                }
+            }
+
+            // Open native Conversation Search / Switcher (`Cmd+K`), paste title (`Cmd+V`), confirm (`Return`).
+            postKeyStroke(keyCode: 40, flags: .maskCommand) // kVK_ANSI_K
+            usleep(120_000)
+            guard isCurrentActivationGeneration(generation),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+                return
+            }
+            postKeyStroke(keyCode: 9, flags: .maskCommand) // kVK_ANSI_V
+            usleep(160_000)
+            guard isCurrentActivationGeneration(generation),
+                  NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else {
+                return
+            }
+            postKeyStroke(keyCode: 36) // kVK_Return
         }
     }
 

@@ -475,6 +475,70 @@ final class GoogleAntigravitySupportTests: XCTestCase {
         )
     }
 
+    func testAntigravityQuickOpenQueryUsesSessionTitleThenAnnotationFallback() throws {
+        let dir = NSTemporaryDirectory() + "agy-ann-" + UUID().uuidString
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+
+        let convId = "conv-annotation-1"
+        try #"title:"2027届校招全域情报巡检""#.write(
+            toFile: (dir as NSString).appendingPathComponent("\(convId).pbtxt"),
+            atomically: true,
+            encoding: .utf8
+        )
+
+        var titled = SessionSnapshot()
+        titled.source = "google-antigravity"
+        titled.sessionTitle = "  Continue Optimization  "
+        titled.providerSessionId = convId
+        XCTAssertEqual(
+            TerminalActivator.antigravityQuickOpenQuery(for: titled, sessionId: convId, annotationsDir: dir),
+            "Continue Optimization"
+        )
+
+        var untitled = SessionSnapshot()
+        untitled.source = "google-antigravity"
+        untitled.providerSessionId = convId
+        XCTAssertEqual(
+            TerminalActivator.antigravityQuickOpenQuery(for: untitled, sessionId: convId, annotationsDir: dir),
+            "2027届校招全域情报巡检"
+        )
+
+        var missing = SessionSnapshot()
+        missing.source = "google-antigravity"
+        missing.providerSessionId = "unknown-id"
+        XCTAssertNil(
+            TerminalActivator.antigravityQuickOpenQuery(for: missing, sessionId: "unknown-id", annotationsDir: dir)
+        )
+    }
+
+    func testAntigravityWindowTitleMatchesExactAndTruncatedTitles() {
+        XCTAssertTrue(
+            TerminalActivator.antigravityWindowTitleMatches(
+                windowTitle: "Continue Optimization - Orim Island - Antigravity",
+                query: "Continue Optimization"
+            )
+        )
+        XCTAssertTrue(
+            TerminalActivator.antigravityWindowTitleMatches(
+                windowTitle: "Mobile Interface Redesign...",
+                query: "Mobile Interface Redesign Suggestion"
+            )
+        )
+        XCTAssertFalse(
+            TerminalActivator.antigravityWindowTitleMatches(
+                windowTitle: "Antigravity",
+                query: "Continue Optimization"
+            )
+        )
+        XCTAssertFalse(
+            TerminalActivator.antigravityWindowTitleMatches(
+                windowTitle: "Continue Optimization - Orim Island",
+                query: "Mobile Interface Redesign Suggestion"
+            )
+        )
+    }
+
     @MainActor
     func testAntigravityPreInvocationSetsProcessingCapturesMetadataAndSkipsSharedDaemonPid() throws {
         let state = AppState()
