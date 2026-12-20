@@ -2180,6 +2180,13 @@ final class AppState {
             } else {
                 subject.isChild = true
             }
+        } else if reduction.facts.endedTurn,
+                  sessions[notifySessionId]?.hasActiveSubagents == true,
+                  SettingsManager.shared.childAgentNotificationTiming != .everyCompletion {
+            // Root/coordinator paused while child subagents are still active —
+            // suppress premature completion chime, card, and unread badge until
+            // all subagents finish and the root turn completes.
+            subject.isChild = true
         }
         let attention = decideAttention(.hookEvent(reduction.facts), sessionId: notifySessionId, subject: subject)
         if let currentStatus = sessions[notifySessionId]?.status {

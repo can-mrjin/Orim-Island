@@ -350,4 +350,28 @@ final class AntigravitySubagentIndexTests: XCTestCase {
         let decoded = try JSONDecoder().decode(ChildAgentNotificationTiming.self, from: encoded)
         XCTAssertEqual(decoded, .allFinished)
     }
+
+    func testLoadInvokeSubagentLinkMatchesCoordinatorMessages() throws {
+        let fm = FileManager.default
+        let root = NSTemporaryDirectory() + "ag-brain-coord-" + UUID().uuidString
+        defer { try? fm.removeItem(atPath: root) }
+
+        let childId = "child-coord-1234"
+        let parentId = "coord-parent-5678"
+        let msgDir = "\(root)/\(childId)/.system_generated/messages"
+        try fm.createDirectory(atPath: msgDir, withIntermediateDirectories: true)
+
+        try Data("""
+        {
+          "recipient": "\(childId)",
+          "sender": "\(parentId)",
+          "timestamp": "2026-12-20T07:24:42Z",
+          "renderDetails": { "messageTitle": "Message from @coordinator" }
+        }
+        """.utf8).write(to: URL(fileURLWithPath: "\(msgDir)/msg1.json"))
+
+        let link = AntigravitySubagentIndex.loadInvokeSubagentLink(forSessionId: childId, brainRoot: root)
+        XCTAssertEqual(link?.parentSessionId, parentId)
+        XCTAssertEqual(link?.childSessionId, childId)
+    }
 }
