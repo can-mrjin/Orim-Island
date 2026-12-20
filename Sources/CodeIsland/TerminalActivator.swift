@@ -2189,15 +2189,15 @@ struct TerminalActivator {
             activateByBundleId(bundleId)
             return
         }
+        let wasFrontmost = app.isActive
         if app.isHidden { app.unhide() }
         app.activate()
 
         let candidates = antigravityCandidateConversationIDs(session: session, sessionId: sessionId)
         let query = antigravityQuickOpenQuery(for: session, sessionId: sessionId)
-        guard !candidates.isEmpty || query != nil else { return }
-        guard hasAccessibilityPermission(prompt: false) else {
+        let hasAX = hasAccessibilityPermission(prompt: false)
+        if !hasAX, (!candidates.isEmpty || query != nil) {
             _ = hasAccessibilityPermission(prompt: true)
-            return
         }
         let pid = app.processIdentifier
         let projectName: String? = {
@@ -2207,48 +2207,77 @@ struct TerminalActivator {
         }()
 
         DispatchQueue.global(qos: .userInteractive).async {
-            guard isCurrentActivationGeneration(generation) else { return }
+            // Electron apps require `openApplication` (off main thread) for reliable
+            // macOS cross-Space window switching; `app.activate()` alone often stays
+            // on the current Space.
+            if !wasFrontmost,
+               isCurrentActivationGeneration(generation),
+               let appURL = Self.appURL(forBundleId: bundleId) {
+                let cfg = NSWorkspace.OpenConfiguration()
+                cfg.activates = true
+                NSWorkspace.shared.openApplication(at: appURL, configuration: cfg)
+            }
 
-            // Targeted Hub lookup only (~20 nodes) — NEVER set AXEnhancedUserInterface
+            guard hasAX, (!candidates.isEmpty || query != nil) else { return }
+
+            // Targeted Hub lookup only (~20–60 nodes) — NEVER set AXEnhancedUserInterface
             // or AXManualAccessibility, and NEVER touch Toggle Sidebar.
+            // Retry briefly while macOS finishes switching Spaces and exposing windows.
             let appEl = AXUIElementCreateApplication(pid)
-            guard let windows = antigravityWindows(of: appEl), !windows.isEmpty else { return }
-
             var targetWindow: AXUIElement?
             var targetHub: AXUIElement?
+            var searchBtn: AXUIElement?
 
-            for window in windows {
-                if let hubMatch = findAntigravityHubWebArea(in: window) {
-                    if candidates.contains(where: { antigravityConversationLinkMatches(urlString: hubMatch.url, conversationId: $0) }) {
+            for waitUs: useconds_t in [0, 80_000, 120_000, 160_000, 200_000, 260_000, 300_000] {
+                if waitUs > 0 { usleep(waitUs) }
+                guard isCurrentActivationGeneration(generation) else { return }
+                guard let windows = antigravityWindows(of: appEl), !windows.isEmpty else { continue }
+
+                var foundHubWin: AXUIElement?
+                var foundHub: AXUIElement?
+                for window in windows {
+                    if let hubMatch = findAntigravityHubWebArea(in: window) {
+                        if candidates.contains(where: { antigravityConversationLinkMatches(urlString: hubMatch.url, conversationId: $0) }) {
+                            guard isCurrentActivationGeneration(generation) else { return }
+                            AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+                            return
+                        }
+                        if foundHub == nil {
+                            foundHubWin = window
+                            foundHub = hubMatch.element
+                        }
+                    } else if let query,
+                              let title = axStringAttribute(window, kAXTitleAttribute as CFString),
+                              antigravityWindowTitleMatches(windowTitle: title, query: query) {
                         guard isCurrentActivationGeneration(generation) else { return }
                         AXUIElementPerformAction(window, kAXRaiseAction as CFString)
                         return
                     }
-                    if targetHub == nil {
-                        targetWindow = window
-                        targetHub = hubMatch.element
-                    }
-                } else if let query,
-                          let title = axStringAttribute(window, kAXTitleAttribute as CFString),
-                          antigravityWindowTitleMatches(windowTitle: title, query: query) {
-                    guard isCurrentActivationGeneration(generation) else { return }
-                    AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+                }
+
+                guard let win = foundHubWin, let hub = foundHub else { continue }
+                guard let query else {
+                    AXUIElementPerformAction(win, kAXRaiseAction as CFString)
                     return
+                }
+                if let title = axStringAttribute(win, kAXTitleAttribute as CFString),
+                   antigravityWindowTitleMatches(windowTitle: title, query: query) {
+                    AXUIElementPerformAction(win, kAXRaiseAction as CFString)
+                    return
+                }
+                if let btn = findAntigravitySearchConversationsButton(in: hub) {
+                    targetWindow = win
+                    targetHub = hub
+                    searchBtn = btn
+                    break
                 }
             }
 
             guard let window = targetWindow,
                   let hub = targetHub,
-                  let query else { return }
+                  let query,
+                  let searchBtn else { return }
 
-            // Double-check title match before opening the dialog.
-            if let title = axStringAttribute(window, kAXTitleAttribute as CFString),
-               antigravityWindowTitleMatches(windowTitle: title, query: query) {
-                AXUIElementPerformAction(window, kAXRaiseAction as CFString)
-                return
-            }
-
-            guard let searchBtn = findAntigravitySearchConversationsButton(in: hub) else { return }
             AXUIElementPerformAction(searchBtn, kAXPressAction as CFString)
 
             var dialog: AXUIElement?
