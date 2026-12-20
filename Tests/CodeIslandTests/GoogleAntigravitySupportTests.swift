@@ -539,6 +539,36 @@ final class GoogleAntigravitySupportTests: XCTestCase {
         )
     }
 
+    func testAntigravitySearchResultScorePrefersExactTitleAndProject() {
+        let exact = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Quant Commit Check 量化模型研究 /quant-commit-check",
+            primaryTitle: "Quant Commit Check",
+            query: "Quant Commit Check",
+            preferredProjectName: "量化模型研究"
+        )
+        let longer = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Quant Commit Check Audit Meaning 量化模型研究",
+            primaryTitle: "Quant Commit Check Audit Meaning",
+            query: "Quant Commit Check",
+            preferredProjectName: "量化模型研究"
+        )
+        let otherProject = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Quant Commit Check Other Project",
+            primaryTitle: "Quant Commit Check",
+            query: "Quant Commit Check",
+            preferredProjectName: "量化模型研究"
+        )
+        let showMore = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Show 561 more...",
+            primaryTitle: nil,
+            query: "show",
+            preferredProjectName: nil
+        )
+        XCTAssertGreaterThan(exact, longer)
+        XCTAssertGreaterThan(exact, otherProject)
+        XCTAssertEqual(showMore, 0)
+    }
+
     @MainActor
     func testAntigravityPreInvocationSetsProcessingCapturesMetadataAndSkipsSharedDaemonPid() throws {
         let state = AppState()
