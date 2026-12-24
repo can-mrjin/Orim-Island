@@ -269,15 +269,31 @@ public enum CLIProcessResolver {
         guard let codexIndex = ancestry.firstIndex(where: {
             sourceMatchesExecutablePath($0.executablePath ?? "", source: "codex")
         }), isCodexAppServerInvocation(ancestry[codexIndex].arguments),
-              codexIndex + 1 < ancestry.count,
-              ancestry[codexIndex + 1].bundleIdentifier == "com.openai.codex",
-              let parentPath = ancestry[codexIndex + 1].executablePath,
-              let appPath = HostHarnessResolver.outermostAppBundlePath(forExecutable: parentPath),
-              URL(fileURLWithPath: parentPath).standardizedFileURL.deletingLastPathComponent().path
-                == URL(fileURLWithPath: appPath).standardizedFileURL.appendingPathComponent("Contents/MacOS").path else {
+              codexIndex + 1 < ancestry.count else {
             return nil
         }
-        return "com.openai.codex"
+        let parent = ancestry[codexIndex + 1]
+        guard parent.bundleIdentifier == "com.openai.codex",
+              let parentPath = parent.executablePath,
+              let appPath = HostHarnessResolver.outermostAppBundlePath(forExecutable: parentPath) else {
+            return nil
+        }
+        let standardizedParent = URL(fileURLWithPath: parentPath).standardizedFileURL
+        let standardizedApp = URL(fileURLWithPath: appPath).standardizedFileURL
+        let appMacOS = standardizedApp.appendingPathComponent("Contents/MacOS").path
+        if standardizedParent.deletingLastPathComponent().path == appMacOS {
+            return "com.openai.codex"
+        }
+        // Newer ChatGPT builds spawn `codex app-server` from their Chromium
+        // framework helper (e.g. `Codex (Aperitif).app`) instead of directly
+        // from `ChatGPT.app/Contents/MacOS/ChatGPT`, while bundled tools under
+        // `Contents/Resources/` (like `node_repl`) must still be rejected.
+        let appFrameworks = standardizedApp.appendingPathComponent("Contents/Frameworks").path + "/"
+        if standardizedParent.path.hasPrefix(appFrameworks),
+           standardizedParent.path.contains("/Helpers/") {
+            return "com.openai.codex"
+        }
+        return nil
     }
 
     /// Desktop runs `codex [-c key=value]… app-server …`. Anything else ahead

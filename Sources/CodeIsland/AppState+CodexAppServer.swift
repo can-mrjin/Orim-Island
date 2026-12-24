@@ -448,6 +448,18 @@ extension AppState {
         guard shouldAdmitRemovedSession(sessionId, evidence: .activeWork) else { return }
         closedCodexAppThreads.removeValue(forKey: threadId)
 
+        let statusObj = thread["status"]?.asObject
+        let name = thread["name"]?.asString
+        let hasContent = !(preview?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+            || !(name?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
+        var probe = SessionSnapshot(startTime: Date())
+        applyCodexThreadStatus(&probe, status: statusObj)
+        // Skip empty, idle draft threads that Codex Desktop announces via
+        // `thread/started` before the user sends a prompt.
+        if sessions[sessionId] == nil, !hasContent, probe.status == .idle {
+            return
+        }
+
         let previousStatus = sessions[sessionId]?.status
         var snapshot = sessions[sessionId] ?? SessionSnapshot(startTime: Date())
         snapshot.source = "codex"
@@ -459,7 +471,7 @@ extension AppState {
         if let preview, !preview.isEmpty {
             snapshot.lastUserPrompt = preview
         }
-        if let name = thread["name"]?.asString, !name.isEmpty {
+        if let name, !name.isEmpty {
             snapshot.sessionTitle = name
             invalidateProviderTitleReads(for: sessionId)
         }
@@ -468,7 +480,6 @@ extension AppState {
         }
 
         let waitBefore = displayOnlyWaitKind(forSession: sessionId)
-        let statusObj = thread["status"]?.asObject
         applyCodexThreadStatus(&snapshot, status: statusObj)
         snapshot.lastActivity = Date()
         sessions[sessionId] = snapshot
@@ -491,11 +502,24 @@ extension AppState {
     private func applyCodexThreadStatusNotification(params: [String: AnyCodableLike]) {
         guard let threadId = params["threadId"]?.asString else { return }
         let sessionId = AppState.codexAppSessionPrefix + threadId
-        guard var snapshot = sessions[sessionId] else { return }
-
-        let previousStatus = snapshot.status
-        let waitBefore = displayOnlyWaitKind(forSession: sessionId)
         let statusObj = params["status"]?.asObject
+        var snapshot: SessionSnapshot
+        if let existing = sessions[sessionId] {
+            snapshot = existing
+        } else {
+            var probe = SessionSnapshot(startTime: Date())
+            applyCodexThreadStatus(&probe, status: statusObj)
+            guard probe.status != .idle else { return }
+            guard shouldAdmitRemovedSession(sessionId, evidence: .activeWork) else { return }
+            closedCodexAppThreads.removeValue(forKey: threadId)
+            snapshot = SessionSnapshot(startTime: Date())
+            snapshot.source = "codex"
+            snapshot.termBundleId = AppState.codexAppBundleId
+            snapshot.providerSessionId = threadId
+        }
+
+        let previousStatus = sessions[sessionId]?.status
+        let waitBefore = displayOnlyWaitKind(forSession: sessionId)
         applyCodexThreadStatus(&snapshot, status: statusObj)
         if snapshot.status == .idle {
             bypassStore.finishCompaction(sessionId: sessionId)
