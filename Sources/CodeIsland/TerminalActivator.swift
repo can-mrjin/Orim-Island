@@ -2,9 +2,10 @@ import AppKit
 import ApplicationServices
 import CodeIslandCore
 
-/// Activates the terminal window/tab running a specific Claude Code session.
-/// Supports tab-level switching for: Ghostty, iTerm2, Terminal.app, WezTerm, kitty.
-/// Falls back to app-level activation for: Alacritty, Warp, Hyper, Tabby, Rio.
+/// Activates the window, tab, or session for a tracked agent card.
+/// Supports terminal tab-level switching (Ghostty, iTerm2, Terminal.app, WezTerm, kitty),
+/// desktop app deep links (Codex Desktop, OpenCode Desktop), IDE/Antigravity window
+/// activation, and app-level fallback (Alacritty, Warp, Hyper, Tabby, Rio).
 struct TerminalActivator {
     // Internal (not private) so support tests can assert a terminal is recognized,
     // matching sourceToNativeAppBundleId's visibility. See TeraxSupportTests.
@@ -258,14 +259,14 @@ struct TerminalActivator {
             // own thread. Raising the app left the user on whichever thread it
             // last showed.
             if let link = codexDesktopThreadLink(for: session) {
-                openInCodexDesktop(link, fallbackCwd: session.cwd)
+                openInCodexDesktop(link, fallbackCwd: session.cwd, generation: generation)
                 return
             }
             // OpenCode Desktop keeps sessions as tabs in one window: open the
             // card's own session by deep link. Raising the app alone leaves
             // the user on whichever session happened to be showing.
             if let link = openCodeDesktopSessionLink(for: session, sessionId: sessionId) {
-                openInOpenCodeDesktop(link, fallbackCwd: session.cwd)
+                openInOpenCodeDesktop(link, fallbackCwd: session.cwd, generation: generation)
                 return
             }
             activateIDEWindow(bundleId: bundleId, cwd: session.cwd)
@@ -1562,22 +1563,17 @@ struct TerminalActivator {
     /// system's default handler need not be the one holding the thread. Codex
     /// brings its window back (minimized included) and shows the thread; if
     /// macOS can't deliver the link, the jump raises the app as before.
-    private static func openInCodexDesktop(_ link: URL, fallbackCwd: String?) {
-        let bundleId = AppState.codexAppBundleId
-        guard let codexURL = appURL(forBundleId: bundleId) else {
-            activateIDEWindow(bundleId: bundleId, cwd: fallbackCwd)
-            return
-        }
-        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first,
-           running.isHidden {
-            running.unhide()
-        }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        NSWorkspace.shared.open([link], withApplicationAt: codexURL, configuration: configuration) { _, error in
-            guard error != nil else { return }
-            DispatchQueue.main.async { activateIDEWindow(bundleId: bundleId, cwd: fallbackCwd) }
-        }
+    private static func openInCodexDesktop(
+        _ link: URL,
+        fallbackCwd: String?,
+        generation: UInt64
+    ) {
+        openInDesktopApp(
+            link,
+            bundleId: AppState.codexAppBundleId,
+            fallbackCwd: fallbackCwd,
+            generation: generation
+        )
     }
 
     /// `opencode://session/<id>` opens the card's own session in OpenCode
@@ -1618,34 +1614,73 @@ struct TerminalActivator {
         return nil
     }
 
+    private static let allowedOpenCodeSessionIdChars = Set(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
+    )
+
     private static func isValidOpenCodeSessionId(_ id: String) -> Bool {
         guard id.utf8.count <= 256,
               !id.contains(".."),
               id.hasPrefix("ses") else { return false }
         let tail = id.dropFirst(3)
         guard !tail.isEmpty else { return false }
-        let allowed = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")
-        return tail.allSatisfy { allowed.contains($0) }
+        return tail.allSatisfy { allowedOpenCodeSessionIdChars.contains($0) }
     }
 
     /// Hands the link to the running OpenCode Desktop. Its deep-link machine
     /// opens the session and brings the window forward; if macOS can't
     /// deliver the link, the jump raises the app as before.
-    private static func openInOpenCodeDesktop(_ link: URL, fallbackCwd: String?) {
-        let bundleId = openCodeAppBundleId
-        guard let openCodeURL = appURL(forBundleId: bundleId) else {
-            activateIDEWindow(bundleId: bundleId, cwd: fallbackCwd)
+    private static func openInOpenCodeDesktop(
+        _ link: URL,
+        fallbackCwd: String?,
+        generation: UInt64
+    ) {
+        openInDesktopApp(
+            link,
+            bundleId: openCodeAppBundleId,
+            fallbackCwd: fallbackCwd,
+            generation: generation
+        )
+    }
+
+    /// Delivers a deep link to a native desktop app and falls back to
+    /// `activateIDEWindow` on error only when `generation` is still current,
+    /// so a stale failure cannot steal focus from a newer jump.
+    static func openInDesktopApp(
+        _ link: URL,
+        bundleId: String,
+        fallbackCwd: String?,
+        generation: UInt64,
+        appURLProvider: (String) -> URL? = appURL(forBundleId:),
+        unhideRunningApp: (String) -> Void = { bundleId in
+            if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first,
+               running.isHidden {
+                running.unhide()
+            }
+        },
+        urlOpener: (URL, URL, @escaping (Error?) -> Void) -> Void = { link, appURL, completion in
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.open([link], withApplicationAt: appURL, configuration: configuration) { _, error in
+                completion(error)
+            }
+        },
+        fallbackActivator: @escaping (String, String?) -> Void = { activateIDEWindow(bundleId: $0, cwd: $1) },
+        generationValidator: @escaping (UInt64) -> Bool = isCurrentActivationGeneration(_:)
+    ) {
+        guard let targetURL = appURLProvider(bundleId) else {
+            if generationValidator(generation) {
+                fallbackActivator(bundleId, fallbackCwd)
+            }
             return
         }
-        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first,
-           running.isHidden {
-            running.unhide()
-        }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        NSWorkspace.shared.open([link], withApplicationAt: openCodeURL, configuration: configuration) { _, error in
+        unhideRunningApp(bundleId)
+        urlOpener(link, targetURL) { error in
             guard error != nil else { return }
-            DispatchQueue.main.async { activateIDEWindow(bundleId: bundleId, cwd: fallbackCwd) }
+            DispatchQueue.main.async {
+                guard generationValidator(generation) else { return }
+                fallbackActivator(bundleId, fallbackCwd)
+            }
         }
     }
 

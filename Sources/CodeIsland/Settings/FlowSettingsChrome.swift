@@ -234,7 +234,8 @@ struct FlowSettingsPickerRow<SelectionValue: Hashable, Options: View>: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
-                .fixedSize()
+                .frame(minWidth: 120, maxWidth: 240, alignment: .trailing)
+                .layoutPriority(1)
                 .disabled(disabled)
             }
         }

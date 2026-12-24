@@ -99,4 +99,150 @@ final class OpenCodeDesktopJumpTests: XCTestCase {
             )
         }
     }
+
+    func testInvalidSessionIdFallsBackToValidProviderSessionId() {
+        var session = desktopSession()
+        session.providerSessionId = "ses_fallback_123"
+        XCTAssertEqual(
+            TerminalActivator.openCodeDesktopSessionLink(
+                for: session,
+                sessionId: "opencode-invalid-key"
+            )?.absoluteString,
+            "opencode://session/ses_fallback_123"
+        )
+    }
+
+    func testDiscoveryDesktopBundleIdMatchesOnlyNativeDesktopBinary() {
+        XCTAssertEqual(
+            OpenCodeDiscovery.desktopBundleId(
+                forExecutablePath: "/Applications/OpenCode.app/Contents/MacOS/OpenCode",
+                source: "opencode"
+            ),
+            TerminalActivator.openCodeAppBundleId
+        )
+        XCTAssertNil(
+            OpenCodeDiscovery.desktopBundleId(
+                forExecutablePath: "/Applications/OpenCode.app/Contents/MacOS/opencode-cli",
+                source: "opencode"
+            )
+        )
+        XCTAssertNil(
+            OpenCodeDiscovery.desktopBundleId(
+                forExecutablePath: "/Users/me/.opencode/bin/opencode",
+                source: "opencode"
+            )
+        )
+        XCTAssertNil(
+            OpenCodeDiscovery.desktopBundleId(
+                forExecutablePath: "/Applications/OpenCode.app/Contents/MacOS/OpenCode",
+                source: "mimo"
+            )
+        )
+    }
+
+    func testOpenInDesktopAppDeliversLinkAndSkipsFallbackOnSuccess() {
+        let link = URL(string: "opencode://session/ses_ok")!
+        let appURL = URL(fileURLWithPath: "/Applications/OpenCode.app")
+        var opened: [(URL, URL)] = []
+        var unhiddenBundleIds: [String] = []
+        var fallbackCalls = 0
+
+        TerminalActivator.openInDesktopApp(
+            link,
+            bundleId: TerminalActivator.openCodeAppBundleId,
+            fallbackCwd: "/tmp/proj",
+            generation: 7,
+            appURLProvider: { _ in appURL },
+            unhideRunningApp: { unhiddenBundleIds.append($0) },
+            urlOpener: { url, target, completion in
+                opened.append((url, target))
+                completion(nil)
+            },
+            fallbackActivator: { _, _ in fallbackCalls += 1 },
+            generationValidator: { $0 == 7 }
+        )
+
+        XCTAssertEqual(unhiddenBundleIds, [TerminalActivator.openCodeAppBundleId])
+        XCTAssertEqual(opened.count, 1)
+        XCTAssertEqual(opened.first?.0, link)
+        XCTAssertEqual(opened.first?.1, appURL)
+        XCTAssertEqual(fallbackCalls, 0)
+    }
+
+    func testOpenInDesktopAppFallbackRespectsActivationGeneration() {
+        let link = URL(string: "opencode://session/ses_err")!
+        let appURL = URL(fileURLWithPath: "/Applications/OpenCode.app")
+        let error = NSError(domain: "test", code: 1)
+
+        // Current generation: fallback runs.
+        let currentFallback = expectation(description: "current generation fallback")
+        var fallbackArgs: [(String, String?)] = []
+        TerminalActivator.openInDesktopApp(
+            link,
+            bundleId: TerminalActivator.openCodeAppBundleId,
+            fallbackCwd: "/tmp/proj",
+            generation: 10,
+            appURLProvider: { _ in appURL },
+            unhideRunningApp: { _ in },
+            urlOpener: { _, _, completion in completion(error) },
+            fallbackActivator: { bundleId, cwd in
+                fallbackArgs.append((bundleId, cwd))
+                currentFallback.fulfill()
+            },
+            generationValidator: { $0 == 10 }
+        )
+        wait(for: [currentFallback], timeout: 1.0)
+        XCTAssertEqual(fallbackArgs.count, 1)
+        XCTAssertEqual(fallbackArgs.first?.0, TerminalActivator.openCodeAppBundleId)
+        XCTAssertEqual(fallbackArgs.first?.1, "/tmp/proj")
+
+        // Stale generation: fallback must NOT steal focus back.
+        let staleDone = expectation(description: "stale main queue drain")
+        var staleFallbackCalls = 0
+        TerminalActivator.openInDesktopApp(
+            link,
+            bundleId: TerminalActivator.openCodeAppBundleId,
+            fallbackCwd: "/tmp/proj",
+            generation: 10,
+            appURLProvider: { _ in appURL },
+            unhideRunningApp: { _ in },
+            urlOpener: { _, _, completion in completion(error) },
+            fallbackActivator: { _, _ in staleFallbackCalls += 1 },
+            generationValidator: { $0 == 11 }
+        )
+        DispatchQueue.main.async { staleDone.fulfill() }
+        wait(for: [staleDone], timeout: 1.0)
+        XCTAssertEqual(staleFallbackCalls, 0)
+    }
+
+    func testOpenInDesktopAppMissingAppURIFallsBackOnlyIfCurrent() {
+        let link = URL(string: "opencode://session/ses_missing")!
+        var calls = 0
+
+        TerminalActivator.openInDesktopApp(
+            link,
+            bundleId: TerminalActivator.openCodeAppBundleId,
+            fallbackCwd: nil,
+            generation: 1,
+            appURLProvider: { _ in nil },
+            unhideRunningApp: { _ in },
+            urlOpener: { _, _, _ in XCTFail("should not open without app URL") },
+            fallbackActivator: { _, _ in calls += 1 },
+            generationValidator: { $0 == 2 }
+        )
+        XCTAssertEqual(calls, 0)
+
+        TerminalActivator.openInDesktopApp(
+            link,
+            bundleId: TerminalActivator.openCodeAppBundleId,
+            fallbackCwd: nil,
+            generation: 2,
+            appURLProvider: { _ in nil },
+            unhideRunningApp: { _ in },
+            urlOpener: { _, _, _ in XCTFail("should not open without app URL") },
+            fallbackActivator: { _, _ in calls += 1 },
+            generationValidator: { $0 == 2 }
+        )
+        XCTAssertEqual(calls, 1)
+    }
 }
