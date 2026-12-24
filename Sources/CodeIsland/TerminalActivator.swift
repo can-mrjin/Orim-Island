@@ -46,6 +46,10 @@ struct TerminalActivator {
         "zed": "dev.zed.Zed",
     ]
 
+    /// Bundle ID of OpenCode Desktop. Stable builds register the `opencode://`
+    /// deep-link scheme, including `opencode://session/<id>`.
+    static let openCodeAppBundleId = "ai.opencode.desktop"
+
     /// Reverse map: source → native app bundle ID. Used as a fallback when
     /// termBundleId is missing but the source's desktop app is running.
     static let sourceToNativeAppBundleId: [String: String] = [
@@ -63,7 +67,7 @@ struct TerminalActivator {
         "codebuddy": "com.tencent.codebuddy",
         "codybuddycn": "com.tencent.codebuddy.cn",
         "stepfun": "com.stepfun.app",
-        "opencode": "ai.opencode.desktop",
+        "opencode": openCodeAppBundleId,
         "workbuddy": "com.workbuddy.workbuddy",
         // AiWork GUI only. `aiwork-cli` is deliberately absent: a TUI session runs
         // in a terminal, so it must fall through to terminal tab-matching instead
@@ -94,7 +98,7 @@ struct TerminalActivator {
         "com.tencent.codebuddy": "CodeBuddy",
         "com.tencent.codebuddy.cn": "CodyBuddyCN",
         "com.stepfun.app": "StepFun",
-        "ai.opencode.desktop": "OpenCode",
+        openCodeAppBundleId: "OpenCode",
         "com.workbuddy.workbuddy": "WorkBuddy",
         "com.alipay.dtcoder.ide": "AiWork",
         // Xiaomi MiMo desktop, mainland and overseas editions. Like Claude
@@ -255,6 +259,13 @@ struct TerminalActivator {
             // last showed.
             if let link = codexDesktopThreadLink(for: session) {
                 openInCodexDesktop(link, fallbackCwd: session.cwd)
+                return
+            }
+            // OpenCode Desktop keeps sessions as tabs in one window: open the
+            // card's own session by deep link. Raising the app alone leaves
+            // the user on whichever session happened to be showing.
+            if let link = openCodeDesktopSessionLink(for: session, sessionId: sessionId) {
+                openInOpenCodeDesktop(link, fallbackCwd: session.cwd)
                 return
             }
             activateIDEWindow(bundleId: bundleId, cwd: session.cwd)
@@ -1564,6 +1575,75 @@ struct TerminalActivator {
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.activates = true
         NSWorkspace.shared.open([link], withApplicationAt: codexURL, configuration: configuration) { _, error in
+            guard error != nil else { return }
+            DispatchQueue.main.async { activateIDEWindow(bundleId: bundleId, cwd: fallbackCwd) }
+        }
+    }
+
+    /// `opencode://session/<id>` opens the card's own session in OpenCode
+    /// Desktop (`packages/desktop/apps/desktop/src/workspace/system/deep_links/session.rs`).
+    /// Desktop cards are keyed `opencode-<id>`; only a well-formed `ses...` id
+    /// from a native OpenCode Desktop session yields a link. A CLI run in a
+    /// terminal and malformed ids return nil so the click never opens a
+    /// guessed URL and falls back to app-level activation instead.
+    static func openCodeDesktopSessionLink(
+        for session: SessionSnapshot,
+        sessionId: String? = nil
+    ) -> URL? {
+        guard session.source == "opencode",
+              session.termBundleId == openCodeAppBundleId,
+              session.isNativeAppMode,
+              let rawId = openCodeProviderSessionId(for: session, sessionId: sessionId)
+        else { return nil }
+        return URL(string: "opencode://session/\(rawId)")
+    }
+
+    /// The server session id hidden in the card's key (`opencode-<id>`) or the
+    /// provider id, validated the way OpenCode's own parser does: `ses` + a
+    /// non-empty ASCII token of at most 256 bytes with no `..` traversal.
+    private static func openCodeProviderSessionId(
+        for session: SessionSnapshot,
+        sessionId: String?
+    ) -> String? {
+        var candidates: [String] = []
+        if let sessionId { candidates.append(sessionId) }
+        if let providerSessionId = session.providerSessionId { candidates.append(providerSessionId) }
+        for candidate in candidates {
+            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            let raw = trimmed.hasPrefix("opencode-")
+                ? String(trimmed.dropFirst("opencode-".count))
+                : trimmed
+            if isValidOpenCodeSessionId(raw) { return raw }
+        }
+        return nil
+    }
+
+    private static func isValidOpenCodeSessionId(_ id: String) -> Bool {
+        guard id.utf8.count <= 256,
+              !id.contains(".."),
+              id.hasPrefix("ses") else { return false }
+        let tail = id.dropFirst(3)
+        guard !tail.isEmpty else { return false }
+        let allowed = Set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-")
+        return tail.allSatisfy { allowed.contains($0) }
+    }
+
+    /// Hands the link to the running OpenCode Desktop. Its deep-link machine
+    /// opens the session and brings the window forward; if macOS can't
+    /// deliver the link, the jump raises the app as before.
+    private static func openInOpenCodeDesktop(_ link: URL, fallbackCwd: String?) {
+        let bundleId = openCodeAppBundleId
+        guard let openCodeURL = appURL(forBundleId: bundleId) else {
+            activateIDEWindow(bundleId: bundleId, cwd: fallbackCwd)
+            return
+        }
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first,
+           running.isHidden {
+            running.unhide()
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.open([link], withApplicationAt: openCodeURL, configuration: configuration) { _, error in
             guard error != nil else { return }
             DispatchQueue.main.async { activateIDEWindow(bundleId: bundleId, cwd: fallbackCwd) }
         }
