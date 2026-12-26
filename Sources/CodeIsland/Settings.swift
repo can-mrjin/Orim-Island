@@ -175,6 +175,7 @@ enum SettingsKey {
     static let mascotSpeed = "mascotSpeed"
     static let antigravitySkin = "antigravitySkin"
     static let claudeSkin = "claudeSkin"
+    static let codexSkin = "codexSkin"
 
     // Session grouping
     static let sessionGroupingMode = "sessionGroupingMode"
@@ -309,6 +310,7 @@ struct SettingsDefaults {
     static let mascotSpeed = 100
     static let antigravitySkin = "atom"
     static let claudeSkin = "auto"  // percentage: 0–300, 0 = silent
+    static let codexSkin = "cloud"
 
     static let sessionGroupingMode = "all"
 
@@ -447,6 +449,7 @@ class SettingsManager {
             SettingsKey.mascotSpeed: SettingsDefaults.mascotSpeed,
             SettingsKey.antigravitySkin: SettingsDefaults.antigravitySkin,
             SettingsKey.claudeSkin: SettingsDefaults.claudeSkin,
+            SettingsKey.codexSkin: SettingsDefaults.codexSkin,
             SettingsKey.sessionGroupingMode: SettingsDefaults.sessionGroupingMode,
             SettingsKey.showToolStatus: SettingsDefaults.showToolStatus,
             SettingsKey.collapsedWidthScale: SettingsDefaults.collapsedWidthScale,

@@ -2145,6 +2145,21 @@ struct TerminalActivator {
         } else if normItem.contains(normQuery) {
             score = 50
         }
+        if score == 0,
+           let prefix = truncatedTitlePrefix(from: normPrimary),
+           prefix.count >= 6,
+           normQuery.hasPrefix(prefix) {
+            score = 90
+        }
+        if score == 0 {
+            let firstLine = normItem.components(separatedBy: .newlines).first?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? normItem
+            if let prefix = truncatedTitlePrefix(from: firstLine, allowBeforeMetadata: true),
+               prefix.count >= 6,
+               normQuery.hasPrefix(prefix) {
+                score = 65
+            }
+        }
         guard score > 0 else { return 0 }
 
         if let project = preferredProjectName?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
@@ -2153,6 +2168,28 @@ struct TerminalActivator {
             score += 20
         }
         return score
+    }
+
+    private static func truncatedTitlePrefix(
+        from text: String,
+        allowBeforeMetadata: Bool = false
+    ) -> String? {
+        guard !text.isEmpty else { return nil }
+        if text.hasSuffix("...") {
+            return text.dropLast(3).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if text.hasSuffix("…") {
+            return text.dropLast(1).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if allowBeforeMetadata {
+            if let range = text.range(of: "...") {
+                return text[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if let range = text.range(of: "…") {
+                return text[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return nil
     }
 
     private static func antigravityAXChildren(of el: AXUIElement) -> [AXUIElement] {
@@ -2186,7 +2223,7 @@ struct TerminalActivator {
     private static func findAntigravitySearchConversationsButton(in hub: AXUIElement) -> AXUIElement? {
         var queue: [(AXUIElement, Int)] = [(hub, 0)]
         var head = 0
-        while head < queue.count && head < 140 {
+        while head < queue.count && head < 450 {
             let (el, depth) = queue[head]
             head += 1
             if axStringAttribute(el, kAXRoleAttribute as CFString) == "AXButton" {
@@ -2197,7 +2234,7 @@ struct TerminalActivator {
                     return el
                 }
             }
-            if depth < 10 {
+            if depth < 14 {
                 for child in antigravityAXChildren(of: el) {
                     queue.append((child, depth + 1))
                 }
@@ -2209,13 +2246,13 @@ struct TerminalActivator {
     private static func findAntigravitySearchDialog(in hub: AXUIElement) -> AXUIElement? {
         var queue: [(AXUIElement, Int)] = [(hub, 0)]
         var head = 0
-        while head < queue.count && head < 220 {
+        while head < queue.count && head < 600 {
             let (el, depth) = queue[head]
             head += 1
             if axStringAttribute(el, kAXSubroleAttribute as CFString) == "AXApplicationDialog" {
                 return el
             }
-            if depth < 8 {
+            if depth < 12 {
                 for child in antigravityAXChildren(of: el) {
                     queue.append((child, depth + 1))
                 }
@@ -2229,11 +2266,11 @@ struct TerminalActivator {
         var head = 0
         var combo: AXUIElement?
         var list: AXUIElement?
-        while head < queue.count && head < 80 {
+        while head < queue.count && head < 200 {
             let (el, depth) = queue[head]
             head += 1
             let role = axStringAttribute(el, kAXRoleAttribute as CFString) ?? ""
-            if role == "AXComboBox" {
+            if role == "AXComboBox" || role == "AXTextField" {
                 let placeholder = axStringAttribute(el, "AXPlaceholderValue" as CFString) ?? ""
                 if placeholder.localizedCaseInsensitiveContains("search") || placeholder.contains("搜索") {
                     combo = el
@@ -2242,7 +2279,7 @@ struct TerminalActivator {
                 list = el
             }
             if combo != nil && list != nil { break }
-            if depth < 4 {
+            if depth < 8 {
                 for child in antigravityAXChildren(of: el) {
                     queue.append((child, depth + 1))
                 }
@@ -2283,15 +2320,47 @@ struct TerminalActivator {
         return best
     }
 
-    private static func dismissAntigravitySearchDialog(pid: pid_t) {
+    private static func postAntigravityKeyCombo(
+        pid: pid_t,
+        virtualKey: CGKeyCode,
+        flags: CGEventFlags = []
+    ) {
         guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               let source = CGEventSource(stateID: .combinedSessionState) else { return }
-        if let down = CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: true) { // kVK_Escape
+        if let down = CGEvent(keyboardEventSource: source, virtualKey: virtualKey, keyDown: true) {
+            down.flags = flags
             down.post(tap: .cghidEventTap)
         }
-        if let up = CGEvent(keyboardEventSource: source, virtualKey: 53, keyDown: false) {
+        if let up = CGEvent(keyboardEventSource: source, virtualKey: virtualKey, keyDown: false) {
+            up.flags = flags
             up.post(tap: .cghidEventTap)
         }
+    }
+
+    private static func postAntigravityUnicodeString(pid: pid_t, text: String) {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let source = CGEventSource(stateID: .combinedSessionState) else { return }
+        let utf16 = Array(text.utf16)
+        guard !utf16.isEmpty else { return }
+        let chunkSize = 20
+        var offset = 0
+        while offset < utf16.count {
+            let end = min(offset + chunkSize, utf16.count)
+            var chunk = Array(utf16[offset..<end])
+            if let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true) {
+                down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+                down.post(tap: .cghidEventTap)
+            }
+            if let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) {
+                up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+                up.post(tap: .cghidEventTap)
+            }
+            offset = end
+        }
+    }
+
+    private static func dismissAntigravitySearchDialog(pid: pid_t) {
+        postAntigravityKeyCombo(pid: pid, virtualKey: 53) // kVK_Escape
     }
 
     private static func activateAntigravityConversation(
@@ -2331,6 +2400,13 @@ struct TerminalActivator {
                 let cfg = NSWorkspace.OpenConfiguration()
                 cfg.activates = true
                 NSWorkspace.shared.openApplication(at: appURL, configuration: cfg)
+                for _ in 0..<7 {
+                    guard isCurrentActivationGeneration(generation) else { return }
+                    if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
+                        break
+                    }
+                    usleep(80_000)
+                }
             }
 
             guard hasAX, (!candidates.isEmpty || query != nil) else { return }
@@ -2344,6 +2420,9 @@ struct TerminalActivator {
             var targetWindow: AXUIElement?
             var targetHub: AXUIElement?
             var searchBtn: AXUIElement?
+            var existingDialog: AXUIElement?
+            var fallbackWindow: AXUIElement?
+            var fallbackHub: AXUIElement?
 
             for waitUs: useconds_t in [0, 120_000, 180_000, 220_000, 260_000, 300_000, 350_000] {
                 if waitUs > 0 { usleep(waitUs) }
@@ -2398,6 +2477,14 @@ struct TerminalActivator {
                     AXUIElementPerformAction(win, kAXRaiseAction as CFString)
                     return
                 }
+                fallbackWindow = win
+                fallbackHub = hub
+                if let alreadyOpen = findAntigravitySearchDialog(in: hub) {
+                    targetWindow = win
+                    targetHub = hub
+                    existingDialog = alreadyOpen
+                    break
+                }
                 if let btn = findAntigravitySearchConversationsButton(in: hub) {
                     targetWindow = win
                     targetHub = hub
@@ -2406,20 +2493,31 @@ struct TerminalActivator {
                 }
             }
 
+            if targetHub == nil {
+                targetWindow = fallbackWindow
+                targetHub = fallbackHub
+            }
             guard let window = targetWindow,
                   let hub = targetHub,
-                  let query,
-                  let searchBtn else { return }
+                  let query else { return }
 
-            AXUIElementPerformAction(searchBtn, kAXPressAction as CFString)
+            var dialog: AXUIElement? = existingDialog
+            if dialog == nil {
+                if let searchBtn {
+                    AXUIElementPerformAction(searchBtn, kAXPressAction as CFString)
+                } else if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
+                    postAntigravityKeyCombo(pid: pid, virtualKey: 40, flags: .maskCommand) // Cmd+K
+                } else {
+                    return
+                }
 
-            var dialog: AXUIElement?
-            for waitUs: useconds_t in [60_000, 60_000, 80_000, 100_000, 120_000] {
-                usleep(waitUs)
-                guard isCurrentActivationGeneration(generation) else { return }
-                if let found = findAntigravitySearchDialog(in: hub) {
-                    dialog = found
-                    break
+                for waitUs: useconds_t in [60_000, 60_000, 80_000, 100_000, 120_000] {
+                    usleep(waitUs)
+                    guard isCurrentActivationGeneration(generation) else { return }
+                    if let found = findAntigravitySearchDialog(in: hub) {
+                        dialog = found
+                        break
+                    }
                 }
             }
             guard let dialog else { return }
@@ -2443,11 +2541,15 @@ struct TerminalActivator {
                 return
             }
 
-            // Filtered path: set the ComboBox value directly (no clipboard touched,
-            // no Cmd+V / IME races) and press the best matching result once filtered.
+            // Filtered path: focus + set the input value directly (no clipboard
+            // touched, no IME races). If React ignores the direct AXValue write,
+            // fall back once to Cmd+A + Unicode CGEvent typing so `onChange` fires.
             if let combo = controls.combo {
+                AXUIElementSetAttributeValue(combo, kAXFocusedAttribute as CFString, kCFBooleanTrue)
                 AXUIElementSetAttributeValue(combo, kAXValueAttribute as CFString, query as CFString)
-                for waitUs: useconds_t in [80_000, 80_000, 100_000, 120_000, 120_000] {
+                var didTrySyntheticTyping = false
+                let filterWaits: [useconds_t] = [80_000, 80_000, 100_000, 120_000, 120_000]
+                for (attempt, waitUs) in filterWaits.enumerated() {
                     usleep(waitUs)
                     guard isCurrentActivationGeneration(generation) else { return }
                     let currentList = searchDialogControls(in: dialog).list ?? list
@@ -2459,6 +2561,14 @@ struct TerminalActivator {
                         AXUIElementPerformAction(filteredMatch.element, kAXPressAction as CFString)
                         AXUIElementPerformAction(window, kAXRaiseAction as CFString)
                         return
+                    }
+                    if attempt == 0,
+                       !didTrySyntheticTyping,
+                       NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
+                        didTrySyntheticTyping = true
+                        AXUIElementSetAttributeValue(combo, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                        postAntigravityKeyCombo(pid: pid, virtualKey: 0, flags: .maskCommand) // Cmd+A
+                        postAntigravityUnicodeString(pid: pid, text: query)
                     }
                 }
             }

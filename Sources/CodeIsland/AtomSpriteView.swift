@@ -92,14 +92,41 @@ private struct AtomSpriteSheet {
     }
 }
 
+/// Selectable mascot skin for Codex (OpenAI) agents.
+/// Sprite sheets adapted from https://github.com/crafter-station/petdex (MIT License).
+enum CodexSkin: String, CaseIterable, Identifiable {
+    case classic
+    case cloud
+    case boba
+    case silverKitten = "silver-kitten"
+    case zodiacSheep = "zodiac-sheep"
+
+    var id: String { rawValue }
+
+    init(storedValue: String?) {
+        self = storedValue.flatMap(CodexSkin.init(rawValue:)) ?? .cloud
+    }
+
+    var displayName: String {
+        switch self {
+        case .classic: return "默认云朵"
+        case .cloud: return "Cloud"
+        case .boba: return "Boba"
+        case .silverKitten: return "银虎斑猫"
+        case .zodiacSheep: return "小羊"
+        }
+    }
+
+    var isSpriteSkin: Bool { self != .classic }
+}
+
 private enum AtomSpriteCache {
     private static let lock = NSLock()
     private static var cache: [String: AtomSpriteSheet] = [:]
     private static var missingKeys: Set<String> = []
 
-    static func sheet(skin: AtomSkin, state: String) -> AtomSpriteSheet? {
-        guard skin.isSpriteSkin else { return nil }
-        let key = "\(skin.rawValue)/\(state)"
+    static func sheet(folder: String = "AtomSkins", skin: String, state: String) -> AtomSpriteSheet? {
+        let key = "\(folder)/\(skin)/\(state)"
         lock.lock()
         if let hit = cache[key] {
             lock.unlock()
@@ -111,7 +138,7 @@ private enum AtomSpriteCache {
         }
         lock.unlock()
 
-        guard let loaded = loadSheet(skin: skin.rawValue, state: state) else {
+        guard let loaded = loadSheet(folder: folder, skin: skin, state: state) else {
             lock.lock()
             missingKeys.insert(key)
             lock.unlock()
@@ -123,14 +150,14 @@ private enum AtomSpriteCache {
         return loaded
     }
 
-    private static func resourceURL(skin: String, state: String, ext: String) -> URL? {
-        Bundle.module.url(forResource: state, withExtension: ext, subdirectory: "Resources/AtomSkins/\(skin)")
-            ?? Bundle.module.url(forResource: state, withExtension: ext, subdirectory: "AtomSkins/\(skin)")
+    private static func resourceURL(folder: String, skin: String, state: String, ext: String) -> URL? {
+        Bundle.module.url(forResource: state, withExtension: ext, subdirectory: "Resources/\(folder)/\(skin)")
+            ?? Bundle.module.url(forResource: state, withExtension: ext, subdirectory: "\(folder)/\(skin)")
     }
 
-    private static func loadSheet(skin: String, state: String) -> AtomSpriteSheet? {
-        guard let imgURL = resourceURL(skin: skin, state: state, ext: "webp"),
-              let jsonURL = resourceURL(skin: skin, state: state, ext: "json"),
+    private static func loadSheet(folder: String, skin: String, state: String) -> AtomSpriteSheet? {
+        guard let imgURL = resourceURL(folder: folder, skin: skin, state: state, ext: "webp"),
+              let jsonURL = resourceURL(folder: folder, skin: skin, state: state, ext: "json"),
               let metaData = try? Data(contentsOf: jsonURL),
               let meta = try? JSONDecoder().decode(AtomSpriteMeta.self, from: metaData),
               meta.w > 0, meta.h > 0, meta.cols > 0,
@@ -225,7 +252,8 @@ struct AtomSpriteView: View {
     }
 
     var body: some View {
-        if let sheet = AtomSpriteCache.sheet(skin: skin, state: stateName) {
+        if skin.isSpriteSkin,
+           let sheet = AtomSpriteCache.sheet(folder: "AtomSkins", skin: skin.rawValue, state: stateName) {
             MascotTimeline(interval: 0.08, staticTime: 0.8) { t in
                 let idx = sheet.frameIndex(at: t)
                 let frame = sheet.frames[idx]
@@ -238,6 +266,46 @@ struct AtomSpriteView: View {
             .frame(width: size, height: size)
         } else {
             GeminiView(status: status, size: size)
+        }
+    }
+}
+
+/// Renders crisp pixel-art Codex sprite sheets adapted from `crafter-station/petdex` (MIT),
+/// sharing `AtomSpriteCache` and `MascotTimeline` gating with `AtomSpriteView`.
+struct CodexSpriteView: View {
+    let skin: CodexSkin
+    let status: MascotAgentStatus
+    var size: CGFloat = 27
+    var isCompleted: Bool = false
+
+    private var stateName: String {
+        switch status {
+        case .idle:
+            return isCompleted ? "done" : "idle"
+        case .processing:
+            return "thinking"
+        case .running:
+            return "typing"
+        case .waitingApproval, .waitingQuestion:
+            return "asking"
+        }
+    }
+
+    var body: some View {
+        if skin.isSpriteSkin,
+           let sheet = AtomSpriteCache.sheet(folder: "CodexSkins", skin: skin.rawValue, state: stateName) {
+            MascotTimeline(interval: 0.08, staticTime: 0.8) { t in
+                let idx = sheet.frameIndex(at: t)
+                let frame = sheet.frames[idx]
+                Image(decorative: frame, scale: 1.0)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: size * 1.18, height: size * 1.18)
+            }
+            .frame(width: size, height: size)
+        } else {
+            DexView(status: status, size: size)
         }
     }
 }

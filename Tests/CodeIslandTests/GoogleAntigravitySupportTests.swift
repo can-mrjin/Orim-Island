@@ -569,6 +569,44 @@ final class GoogleAntigravitySupportTests: XCTestCase {
         XCTAssertEqual(showMore, 0)
     }
 
+    func testAntigravitySearchResultScoreMatchesTruncatedTitles() {
+        let truncatedAscii = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Mobile Interface Redesign... Other Project",
+            primaryTitle: "Mobile Interface Redesign...",
+            query: "Mobile Interface Redesign Suggestion",
+            preferredProjectName: "Orim Island"
+        )
+        let truncatedUnicodeWithProject = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Mobile Interface Redesign… Orim Island",
+            primaryTitle: "Mobile Interface Redesign…",
+            query: "Mobile Interface Redesign Suggestion",
+            preferredProjectName: "Orim Island"
+        )
+        let truncatedItemOnly = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Mobile Interface Redesign... Orim Island 2m",
+            primaryTitle: nil,
+            query: "Mobile Interface Redesign Suggestion",
+            preferredProjectName: "Orim Island"
+        )
+        let tooShortPrefix = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Fix... Orim Island",
+            primaryTitle: "Fix...",
+            query: "Fix Antigravity jump reliability",
+            preferredProjectName: "Orim Island"
+        )
+        let showMore = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Show 5 more...",
+            primaryTitle: "Show 5 more...",
+            query: "Show 5 more conversations",
+            preferredProjectName: nil
+        )
+        XCTAssertEqual(truncatedAscii, 90)
+        XCTAssertEqual(truncatedUnicodeWithProject, 110)
+        XCTAssertEqual(truncatedItemOnly, 85)
+        XCTAssertEqual(tooShortPrefix, 0)
+        XCTAssertEqual(showMore, 0)
+    }
+
     @MainActor
     func testAntigravityPreInvocationSetsProcessingCapturesMetadataAndSkipsSharedDaemonPid() throws {
         let state = AppState()

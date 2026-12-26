@@ -999,6 +999,7 @@ struct MascotsPage: View {
     @AppStorage(SettingsKey.defaultSource) private var defaultSource = SettingsDefaults.defaultSource
     @AppStorage(SettingsKey.antigravitySkin) private var antigravitySkinRaw = SettingsDefaults.antigravitySkin
     @AppStorage(SettingsKey.claudeSkin) private var claudeSkinRaw = SettingsDefaults.claudeSkin
+    @AppStorage(SettingsKey.codexSkin) private var codexSkinRaw = SettingsDefaults.codexSkin
 
     private let mascotList: [(name: String, source: String, desc: String, color: Color)] = [
         ("Clawd", "claude", "Claude Code", Color(red: 0.871, green: 0.533, blue: 0.427)),
@@ -1170,6 +1171,66 @@ struct MascotsPage: View {
                                                 .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1.5)
                                         )
                                         Text(style.displayName)
+                                            .font(.system(size: 10, weight: selected ? .semibold : .regular))
+                                            .foregroundStyle(selected ? .primary : .secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+
+                FlowSettingsDivider()
+                FlowSettingsRow {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Codex 皮肤")
+                                    .font(.system(size: 13.5))
+                                Text("来自 crafter-station/petdex (MIT)，实时预览当前选中的动画状态")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Picker("", selection: $codexSkinRaw) {
+                                ForEach(CodexSkin.allCases) { skin in
+                                    Text(skin.displayName).tag(skin.rawValue)
+                                }
+                            }
+                            .labelsHidden()
+                            .frame(width: 140)
+                        }
+                        HStack(spacing: 10) {
+                            ForEach(CodexSkin.allCases) { skin in
+                                let selected = codexSkinRaw == skin.rawValue
+                                Button {
+                                    codexSkinRaw = skin.rawValue
+                                } label: {
+                                    VStack(spacing: 4) {
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(selected ? Color.accentColor.opacity(0.18) : Color.black.opacity(0.75))
+                                                .frame(width: 50, height: 42)
+                                            if skin.isSpriteSkin {
+                                                CodexSpriteView(
+                                                    skin: skin,
+                                                    status: previewStatus,
+                                                    size: 32
+                                                )
+                                            } else {
+                                                DexView(
+                                                    status: previewStatus,
+                                                    size: 28
+                                                )
+                                            }
+                                        }
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                                        )
+                                        Text(skin.displayName)
                                             .font(.system(size: 10, weight: selected ? .semibold : .regular))
                                             .foregroundStyle(selected ? .primary : .secondary)
                                             .lineLimit(1)
