@@ -5488,6 +5488,7 @@ func sessionJumpSucceeded(_ session: SessionSnapshot) async -> Bool {
 ///
 /// Returns the validation task so the caller can cancel it on disappear, or
 /// nil when there is nothing to validate.
+@MainActor
 func startNotchCardJump(
     kind: NotchCardKind,
     session: SessionSnapshot?,
@@ -5509,6 +5510,7 @@ func startNotchCardJump(
     // (T3 Code server whose URL is unknown) has nowhere to go either.
     guard session.canJumpFromNotch else { return nil }
 
+    appState.markSessionRead(sessionId)
     TerminalActivator.activate(session: session, sessionId: sessionId)
 
     guard autoCollapseAfterJump else { return nil }

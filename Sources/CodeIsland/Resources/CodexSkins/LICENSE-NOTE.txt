@@ -6,5 +6,5 @@ Core states bundled: idle, thinking, typing, asking, done
 Skins bundled (resized to 96x96 per frame):
 - boba (Boba, by railly)
 - cloud (Cloud, by Max W.)
-- silver-kitten (Silver Kitten, by liu m.)
+- silver-kitten (Silver Tabby Desk Cat, slug: silver-tabby-desk-cat, by Mcdanel C.)
 - zodiac-sheep (Zodiac Sheep, by ibreeze2017)

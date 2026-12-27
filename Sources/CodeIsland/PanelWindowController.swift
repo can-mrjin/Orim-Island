@@ -429,6 +429,7 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         ) { [weak self] _ in
             Task { @MainActor in
                 guard let self = self else { return }
+                self.appState.markFrontmostAppSessionsRead()
                 self.refreshCurrentScreen()
                 if !self.fullscreenHide.isLatched { self.updateVisibility() }
             }
@@ -445,16 +446,9 @@ class PanelWindowController: NSObject, NSWindowDelegate {
         // Global click monitor: close panel + repost click when clicking outside
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
             Task { @MainActor in
-                guard let self = self, self.appState.surface.isExpanded else { return }
-                guard SettingsManager.shared.dismissOnOutsideClick else { return }
-                // Don't close during approval/question
-                switch self.appState.surface {
-                case .approvalCard, .questionCard: return
-                default: break
-                }
-                // Don't collapse if click landed inside the actual visible black island
-                // (panelFrame spans the full usable screen height and is mostly transparent below).
-                if let panelFrame = self.panel?.frame {
+                guard let self = self else { return }
+                var clickedInsideVisibleIsland = false
+                if self.appState.surface.isExpanded, let panelFrame = self.panel?.frame {
                     let clickLocation = NSEvent.mouseLocation
                     let visibleSize = self.appState.visibleIslandSize
                     if visibleSize.width > 1 && visibleSize.height > 1 {
@@ -466,11 +460,24 @@ class PanelWindowController: NSObject, NSWindowDelegate {
                             width: visibleW,
                             height: visibleH
                         )
-                        if visibleRect.contains(clickLocation) { return }
-                    } else if panelFrame.contains(clickLocation) {
-                        return
+                        clickedInsideVisibleIsland = visibleRect.contains(clickLocation)
+                    } else {
+                        clickedInsideVisibleIsland = panelFrame.contains(clickLocation)
                     }
                 }
+                if !self.appState.hubState.unreadSince.isEmpty && !clickedInsideVisibleIsland {
+                    self.appState.markFrontmostAppSessionsRead()
+                }
+                guard self.appState.surface.isExpanded else { return }
+                guard SettingsManager.shared.dismissOnOutsideClick else { return }
+                // Don't close during approval/question
+                switch self.appState.surface {
+                case .approvalCard, .questionCard: return
+                default: break
+                }
+                // Don't collapse if click landed inside the actual visible black island
+                // (panelFrame spans the full usable screen height and is mostly transparent below).
+                if clickedInsideVisibleIsland { return }
                 self.appState.surface = .collapsed
                 self.appState.cancelCompletionQueue()
             }

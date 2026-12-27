@@ -229,6 +229,7 @@ extension AppState {
         for id in stale {
             removeSession(id)
         }
+        pendingCodexDraftThreads.removeAll()
     }
 
     // MARK: - Notification dispatch
@@ -440,13 +441,12 @@ extension AppState {
             firstPrompt: preview ?? sessions[sessionId]?.lastUserPrompt,
             launcherBundleId: AppState.codexAppBundleId
         ) {
+            pendingCodexDraftThreads.removeValue(forKey: threadId)
             if sessions[sessionId] != nil {
                 removeSession(sessionId)
             }
             return
         }
-        guard shouldAdmitRemovedSession(sessionId, evidence: .activeWork) else { return }
-        closedCodexAppThreads.removeValue(forKey: threadId)
 
         let statusObj = thread["status"]?.asObject
         let name = thread["name"]?.asString
@@ -455,10 +455,16 @@ extension AppState {
         var probe = SessionSnapshot(startTime: Date())
         applyCodexThreadStatus(&probe, status: statusObj)
         // Skip empty, idle draft threads that Codex Desktop announces via
-        // `thread/started` before the user sends a prompt.
+        // `thread/started` before the user sends a prompt. Do this BEFORE
+        // clearing tombstones so a draft echo never revives a closed card.
         if sessions[sessionId] == nil, !hasContent, probe.status == .idle {
+            pendingCodexDraftThreads[threadId] = (cwd: cwd, path: thread["path"]?.asString)
             return
         }
+
+        guard shouldAdmitRemovedSession(sessionId, evidence: .activeWork) else { return }
+        closedCodexAppThreads.removeValue(forKey: threadId)
+        pendingCodexDraftThreads.removeValue(forKey: threadId)
 
         let previousStatus = sessions[sessionId]?.status
         var snapshot = sessions[sessionId] ?? SessionSnapshot(startTime: Date())
@@ -504,18 +510,37 @@ extension AppState {
         let sessionId = AppState.codexAppSessionPrefix + threadId
         let statusObj = params["status"]?.asObject
         var snapshot: SessionSnapshot
+        var promotedDraft = false
         if let existing = sessions[sessionId] {
             snapshot = existing
         } else {
+            guard let draft = pendingCodexDraftThreads[threadId] else { return }
             var probe = SessionSnapshot(startTime: Date())
             applyCodexThreadStatus(&probe, status: statusObj)
             guard probe.status != .idle else { return }
+            guard !shouldSilenceSession(
+                source: "codex",
+                cwd: draft.cwd,
+                firstPrompt: nil,
+                launcherBundleId: AppState.codexAppBundleId
+            ) else {
+                pendingCodexDraftThreads.removeValue(forKey: threadId)
+                return
+            }
             guard shouldAdmitRemovedSession(sessionId, evidence: .activeWork) else { return }
+            pendingCodexDraftThreads.removeValue(forKey: threadId)
             closedCodexAppThreads.removeValue(forKey: threadId)
             snapshot = SessionSnapshot(startTime: Date())
             snapshot.source = "codex"
             snapshot.termBundleId = AppState.codexAppBundleId
             snapshot.providerSessionId = threadId
+            if let cwd = draft.cwd, !cwd.isEmpty {
+                snapshot.cwd = cwd
+            }
+            if let path = draft.path, !path.isEmpty {
+                snapshot.transcriptPath = path
+            }
+            promotedDraft = true
         }
 
         let previousStatus = sessions[sessionId]?.status
@@ -534,12 +559,16 @@ extension AppState {
             isChild: snapshot.parentSessionId != nil
         )
         noteDisplayOnlyWait(sessionId: sessionId, was: waitBefore)
+        if promotedDraft {
+            attachTranscriptTailerIfNeeded(sessionId: sessionId)
+        }
         refreshDerivedState()
     }
 
     private func applyCodexThreadClosedNotification(params: [String: AnyCodableLike]) {
         guard let threadId = params["threadId"]?.asString else { return }
         let sessionId = AppState.codexAppSessionPrefix + threadId
+        pendingCodexDraftThreads.removeValue(forKey: threadId)
         closedCodexAppThreads[threadId] = Date()
         removeSession(sessionId)
     }

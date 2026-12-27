@@ -204,6 +204,11 @@ final class AppState {
     /// app-server delivered `thread/closed`.
     @ObservationIgnored
     var closedCodexAppThreads: [String: Date] = [:]
+    /// Metadata for non-silenced empty idle draft threads announced by
+    /// `thread/started` before the user sends a prompt. Only drafts stored
+    /// here may be promoted to cards by `thread/status/changed`.
+    @ObservationIgnored
+    var pendingCodexDraftThreads: [String: (cwd: String?, path: String?)] = [:]
     /// Grok sessions retired because their pager process started another
     /// session (#318), mapped to that process. While it lives, discovery and
     /// trailing passive hooks must not resurrect the card; a new prompt or

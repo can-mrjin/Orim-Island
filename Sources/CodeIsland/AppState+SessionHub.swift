@@ -97,8 +97,33 @@ extension AppState {
     }
 
     func markSessionRead(_ sessionId: String) {
-        guard isSessionUnread(sessionId) else { return }
-        SessionHubEngine.markRead(sessionId: sessionId, state: &hubState)
+        if isSessionUnread(sessionId) {
+            SessionHubEngine.markRead(sessionId: sessionId, state: &hubState)
+            if unreadSessionCount == 0 {
+                glanceCompletionActive = false
+            }
+            persistHubState()
+            refreshDerivedState()
+        } else if glanceCompletionActive && unreadSessionCount == 0 {
+            glanceCompletionActive = false
+            refreshDerivedState()
+        }
+    }
+
+    func markFrontmostAppSessionsRead(
+        isFrontmost: (SessionSnapshot) -> Bool = TerminalVisibilityDetector.isTerminalFrontmostForSession
+    ) {
+        guard !hubState.unreadSince.isEmpty else { return }
+        var didMarkAny = false
+        for sessionId in Array(hubState.unreadSince.keys) {
+            guard let session = sessions[sessionId], isFrontmost(session) else { continue }
+            SessionHubEngine.markRead(sessionId: sessionId, state: &hubState)
+            didMarkAny = true
+        }
+        guard didMarkAny else { return }
+        if unreadSessionCount == 0 {
+            glanceCompletionActive = false
+        }
         persistHubState()
         refreshDerivedState()
     }

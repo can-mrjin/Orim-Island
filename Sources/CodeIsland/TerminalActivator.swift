@@ -2553,11 +2553,12 @@ struct TerminalActivator {
                     usleep(waitUs)
                     guard isCurrentActivationGeneration(generation) else { return }
                     let currentList = searchDialogControls(in: dialog).list ?? list
+                    let minFilterScore = didTrySyntheticTyping ? 65 : 90
                     if let filteredMatch = findBestAntigravitySearchResult(
                         in: currentList,
                         query: query,
                         preferredProjectName: projectName
-                    ) {
+                    ), filteredMatch.score >= minFilterScore {
                         AXUIElementPerformAction(filteredMatch.element, kAXPressAction as CFString)
                         AXUIElementPerformAction(window, kAXRaiseAction as CFString)
                         return

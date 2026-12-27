@@ -426,6 +426,46 @@ final class AppStateCodexAppServerTests: XCTestCase {
         )))
         appState.handleCodexAppServerMessage(silenced)
         XCTAssertNil(appState.sessions[AppState.codexAppSessionPrefix + "mem-writer-1"])
+
+        // Subsequent active status notification for the silenced thread must NOT create a card.
+        let statusActive = try XCTUnwrap(CodexAppServerClient.parseMessage(Data(
+            """
+            {"jsonrpc":"2.0","method":"thread/status/changed","params":{"threadId":"mem-writer-1","status":{"type":"active","activeFlags":[]}}}
+            """.utf8
+        )))
+        appState.handleCodexAppServerMessage(statusActive)
+        XCTAssertNil(appState.sessions[AppState.codexAppSessionPrefix + "mem-writer-1"])
+    }
+
+    func testEmptyIdleDraftPreservesTombstoneAndPromotesWithMetadataOnActive() throws {
+        let appState = AppState()
+        let threadId = "draft-thread-1"
+        let sessionId = AppState.codexAppSessionPrefix + threadId
+        let closedAt = Date(timeIntervalSince1970: 1_700_000_000)
+        appState.closedCodexAppThreads[threadId] = closedAt
+
+        // Empty idle draft must NOT clear an existing closed tombstone.
+        let emptyDraft = try XCTUnwrap(CodexAppServerClient.parseMessage(Data(
+            """
+            {"jsonrpc":"2.0","method":"thread/started","params":{"thread":{"id":"\(threadId)","cwd":"/repo/draft","path":"/tmp/draft.jsonl","status":{"type":"idle"}}}}
+            """.utf8
+        )))
+        appState.handleCodexAppServerMessage(emptyDraft)
+        XCTAssertNil(appState.sessions[sessionId])
+        XCTAssertEqual(appState.closedCodexAppThreads[threadId], closedAt)
+
+        // When the draft turns active, it promotes into a card with cwd + transcriptPath.
+        let activeUpdate = try XCTUnwrap(CodexAppServerClient.parseMessage(Data(
+            """
+            {"jsonrpc":"2.0","method":"thread/status/changed","params":{"threadId":"\(threadId)","status":{"type":"active","activeFlags":[]}}}
+            """.utf8
+        )))
+        appState.handleCodexAppServerMessage(activeUpdate)
+        let promoted = try XCTUnwrap(appState.sessions[sessionId])
+        XCTAssertEqual(promoted.cwd, "/repo/draft")
+        XCTAssertEqual(promoted.transcriptPath, "/tmp/draft.jsonl")
+        XCTAssertEqual(promoted.status, .running)
+        XCTAssertNil(appState.closedCodexAppThreads[threadId])
     }
 
     func testNotLoadedAndSystemErrorMapToIdle() {

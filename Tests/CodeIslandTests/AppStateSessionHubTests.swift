@@ -343,6 +343,52 @@ final class AppStateSessionHubTests: XCTestCase {
         XCTAssertTrue(appState.isSessionUnread("codex-tail-unread"))
     }
 
+    func testMarkSessionReadClearsGlanceCompletionWhenNoUnreadRemain() {
+        let appState = AppState()
+        let s1 = "glance-s1"
+        let s2 = "glance-s2"
+        appState.sessions[s1] = SessionSnapshot()
+        appState.sessions[s2] = SessionSnapshot()
+        SessionHubEngine.markUnread(sessionId: s1, now: Date(), state: &appState.hubState)
+        SessionHubEngine.markUnread(sessionId: s2, now: Date(), state: &appState.hubState)
+        appState.glanceCompletionActive = true
+
+        appState.markSessionRead(s1)
+        XCTAssertFalse(appState.isSessionUnread(s1))
+        XCTAssertTrue(appState.glanceCompletionActive, "Glance stays active while another session is unread")
+
+        appState.markSessionRead(s2)
+        XCTAssertFalse(appState.isSessionUnread(s2))
+        XCTAssertFalse(appState.glanceCompletionActive, "Glance must clear once no unread sessions remain")
+
+        // Also clears stale glance flag even if markSessionRead is called on an already-read session.
+        appState.glanceCompletionActive = true
+        appState.markSessionRead(s2)
+        XCTAssertFalse(appState.glanceCompletionActive)
+    }
+
+    func testMarkFrontmostAppSessionsReadClearsOnlyFrontmostUnreadSessions() {
+        let appState = AppState()
+        var front = SessionSnapshot()
+        front.cwd = "/front"
+        var back = SessionSnapshot()
+        back.cwd = "/back"
+        appState.sessions["s1"] = front
+        appState.sessions["s2"] = back
+        SessionHubEngine.markUnread(sessionId: "s1", now: Date(), state: &appState.hubState)
+        SessionHubEngine.markUnread(sessionId: "s2", now: Date(), state: &appState.hubState)
+        appState.glanceCompletionActive = true
+
+        appState.markFrontmostAppSessionsRead(isFrontmost: { $0.cwd == "/front" })
+        XCTAssertFalse(appState.isSessionUnread("s1"))
+        XCTAssertTrue(appState.isSessionUnread("s2"))
+        XCTAssertTrue(appState.glanceCompletionActive)
+
+        appState.markFrontmostAppSessionsRead(isFrontmost: { $0.cwd == "/back" })
+        XCTAssertFalse(appState.isSessionUnread("s2"))
+        XCTAssertFalse(appState.glanceCompletionActive)
+    }
+
     // MARK: - P1-7: Activation Generation Guard
 
     func testActivationGenerationInvalidatesSupersededRequest() {
