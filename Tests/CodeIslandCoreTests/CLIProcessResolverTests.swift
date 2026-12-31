@@ -135,6 +135,18 @@ final class CLIProcessResolverTests: XCTestCase {
         XCTAssertEqual(CLIProcessResolver.codexBundledProcessRole(ancestry: chain), .session)
     }
 
+    func testAppServerLaunchedByChatGPTFrameworkHelperIsDesktopHost() {
+        let helper = ProcessAncestor(
+            pid: 89151,
+            executablePath: "/Applications/ChatGPT.app/Contents/Frameworks/Codex Framework.framework/Versions/159.0.8154.113/Helpers/Codex (Aperitif).app/Contents/MacOS/Codex (Aperitif)",
+            arguments: ["Codex (Aperitif)"],
+            bundleIdentifier: "com.openai.codex"
+        )
+        let chain = [bundledCodex(["codex", "app-server", "--listen", "stdio://"]), helper, chatGPT]
+        XCTAssertEqual(CLIProcessResolver.codexDesktopTermBundle(ancestry: chain), "com.openai.codex")
+        XCTAssertEqual(CLIProcessResolver.codexBundledProcessRole(ancestry: chain), .desktopHost)
+    }
+
     /// The same binary also runs Codex CLI from a terminal (ChatGPT's
     /// `codex-cli/bin/codex` launcher), from ChatGPT's own terminal, where
     /// `exec codex` leaves ChatGPT as the direct parent, and as the app-server

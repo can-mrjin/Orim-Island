@@ -343,6 +343,93 @@ final class AppStateSessionHubTests: XCTestCase {
         XCTAssertTrue(appState.isSessionUnread("codex-tail-unread"))
     }
 
+    func testMarkSessionReadClearsGlanceCompletionWhenNoUnreadRemain() {
+        let appState = AppState()
+        let s1 = "glance-s1"
+        let s2 = "glance-s2"
+        appState.sessions[s1] = SessionSnapshot()
+        appState.sessions[s2] = SessionSnapshot()
+        SessionHubEngine.markUnread(sessionId: s1, now: Date(), state: &appState.hubState)
+        SessionHubEngine.markUnread(sessionId: s2, now: Date(), state: &appState.hubState)
+        appState.glanceCompletionActive = true
+
+        appState.markSessionRead(s1)
+        XCTAssertFalse(appState.isSessionUnread(s1))
+        XCTAssertTrue(appState.glanceCompletionActive, "Glance stays active while another session is unread")
+
+        appState.markSessionRead(s2)
+        XCTAssertFalse(appState.isSessionUnread(s2))
+        XCTAssertFalse(appState.glanceCompletionActive, "Glance must clear once no unread sessions remain")
+
+        // Also clears stale glance flag even if markSessionRead is called on an already-read session.
+        appState.glanceCompletionActive = true
+        appState.markSessionRead(s2)
+        XCTAssertFalse(appState.glanceCompletionActive)
+    }
+
+    func testMarkFrontmostAppSessionsReadClearsOnlyFrontmostUnreadSessions() {
+        let appState = AppState()
+        var front = SessionSnapshot()
+        front.cwd = "/front"
+        var back = SessionSnapshot()
+        back.cwd = "/back"
+        appState.sessions["s1"] = front
+        appState.sessions["s2"] = back
+        SessionHubEngine.markUnread(sessionId: "s1", now: Date(), state: &appState.hubState)
+        SessionHubEngine.markUnread(sessionId: "s2", now: Date(), state: &appState.hubState)
+        appState.glanceCompletionActive = true
+
+        appState.markFrontmostAppSessionsRead(isFrontmost: { $0.cwd == "/front" })
+        XCTAssertFalse(appState.isSessionUnread("s1"))
+        XCTAssertTrue(appState.isSessionUnread("s2"))
+        XCTAssertTrue(appState.glanceCompletionActive)
+
+        appState.markFrontmostAppSessionsRead(isFrontmost: { $0.cwd == "/back" })
+        XCTAssertFalse(appState.isSessionUnread("s2"))
+        XCTAssertFalse(appState.glanceCompletionActive)
+    }
+
+    func testFoldExcessIdleRowsKeepsPriorityAndFirstThreeIdleRoots() {
+        let rows: [SessionForkRow] = [
+            SessionForkRow(id: "active-1", depth: 0, isLastSibling: false),
+            SessionForkRow(id: "idle-1", depth: 0, isLastSibling: false),
+            SessionForkRow(id: "idle-2", depth: 0, isLastSibling: false),
+            SessionForkRow(id: "idle-3", depth: 0, isLastSibling: false),
+            SessionForkRow(id: "idle-3-child", depth: 1, isLastSibling: true),
+            SessionForkRow(id: "idle-4", depth: 0, isLastSibling: false),
+            SessionForkRow(id: "idle-4-child", depth: 1, isLastSibling: true),
+            SessionForkRow(id: "unread-1", depth: 0, isLastSibling: true),
+        ]
+        let folded = SessionListMetrics.foldExcessIdleRows(
+            [("", nil, rows)],
+            maxReadIdle: 3,
+            isPriority: { $0 == "active-1" || $0 == "unread-1" }
+        )
+        XCTAssertEqual(folded.hiddenCount, 1)
+        XCTAssertEqual(
+            folded.visible.flatMap { $0.rows.map(\.id) },
+            ["active-1", "idle-1", "idle-2", "idle-3", "idle-3-child", "unread-1"]
+        )
+    }
+
+    func testCleanedPreviewTextStripsMarkdownAndDeduplicatesTitle() {
+        let raw = "@[Quote] > **核心结论**：`foo`\n| 部分 | 程度 |\n|---|---:|\n| 第1章 | 轻度 |"
+        XCTAssertEqual(
+            SessionTextSanitizer.cleanedPreviewText(raw),
+            "核心结论：foo 部分 程度 第1章 轻度"
+        )
+        XCTAssertNil(
+            SessionTextSanitizer.deduplicatedPreview(
+                "> 传统化学污染物进入水体后主要经稀释、吸附和降解而削减",
+                againstTitle: "传统化学污染物进入水体后主要经稀释…"
+            )
+        )
+        XCTAssertEqual(
+            SessionTextSanitizer.deduplicatedPreview("继续优化动画", againstTitle: "审计修改代码逻辑"),
+            "继续优化动画"
+        )
+    }
+
     // MARK: - P1-7: Activation Generation Guard
 
     func testActivationGenerationInvalidatesSupersededRequest() {

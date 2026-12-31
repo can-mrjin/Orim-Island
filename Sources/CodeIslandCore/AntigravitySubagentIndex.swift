@@ -109,7 +109,8 @@ public enum AntigravitySubagentIndex {
                   let record = try? decoder.decode(SubagentMessageRecord.self, from: data) else {
                 continue
             }
-            guard record.renderDetails?.messageTitle?.trimmingCharacters(in: .whitespacesAndNewlines) == "Message from Parent Agent" else {
+            let msgTitle = record.renderDetails?.messageTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard msgTitle == "Message from Parent Agent" || msgTitle == "Message from @coordinator" else {
                 continue
             }
             guard let parentId = nonEmptyTrimmed(record.sender),

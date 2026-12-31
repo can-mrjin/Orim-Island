@@ -311,10 +311,10 @@ final class PanelWindowControllerTests: XCTestCase {
     }
 
     @MainActor
-    func testMidExpandHeightUpdatePreservesExpandFlightBeginTimeAndZeroBounce() {
+    func testMidExpandHeightUpdatePreservesExpandFlightBeginTimeAndElasticBounce() {
         let growing = NotchSilhouetteTiming.profile(for: .growing, speed: 1.0)
-        XCTAssertEqual(growing.widthBounce, 0, accuracy: 0.0001)
-        XCTAssertEqual(growing.heightBounce, 0, accuracy: 0.0001)
+        XCTAssertEqual(growing.widthBounce, 0.16, accuracy: 0.0001)
+        XCTAssertEqual(growing.heightBounce, 0.14, accuracy: 0.0001)
 
         let host = NSView(frame: .zero)
         let stage = NotchSilhouetteStageView(hostingView: host)

@@ -2,9 +2,10 @@ import AppKit
 import ApplicationServices
 import CodeIslandCore
 
-/// Activates the terminal window/tab running a specific Claude Code session.
-/// Supports tab-level switching for: Ghostty, iTerm2, Terminal.app, WezTerm, kitty.
-/// Falls back to app-level activation for: Alacritty, Warp, Hyper, Tabby, Rio.
+/// Activates the window, tab, or session for a tracked agent card.
+/// Supports terminal tab-level switching (Ghostty, iTerm2, Terminal.app, WezTerm, kitty),
+/// desktop app deep links (Codex Desktop, OpenCode Desktop), IDE/Antigravity window
+/// activation, and app-level fallback (Alacritty, Warp, Hyper, Tabby, Rio).
 struct TerminalActivator {
     // Internal (not private) so support tests can assert a terminal is recognized,
     // matching sourceToNativeAppBundleId's visibility. See TeraxSupportTests.
@@ -46,6 +47,10 @@ struct TerminalActivator {
         "zed": "dev.zed.Zed",
     ]
 
+    /// Bundle ID of OpenCode Desktop. Stable builds register the `opencode://`
+    /// deep-link scheme, including `opencode://session/<id>`.
+    static let openCodeAppBundleId = "ai.opencode.desktop"
+
     /// Reverse map: source → native app bundle ID. Used as a fallback when
     /// termBundleId is missing but the source's desktop app is running.
     static let sourceToNativeAppBundleId: [String: String] = [
@@ -63,7 +68,7 @@ struct TerminalActivator {
         "codebuddy": "com.tencent.codebuddy",
         "codybuddycn": "com.tencent.codebuddy.cn",
         "stepfun": "com.stepfun.app",
-        "opencode": "ai.opencode.desktop",
+        "opencode": openCodeAppBundleId,
         "workbuddy": "com.workbuddy.workbuddy",
         // AiWork GUI only. `aiwork-cli` is deliberately absent: a TUI session runs
         // in a terminal, so it must fall through to terminal tab-matching instead
@@ -94,7 +99,7 @@ struct TerminalActivator {
         "com.tencent.codebuddy": "CodeBuddy",
         "com.tencent.codebuddy.cn": "CodyBuddyCN",
         "com.stepfun.app": "StepFun",
-        "ai.opencode.desktop": "OpenCode",
+        openCodeAppBundleId: "OpenCode",
         "com.workbuddy.workbuddy": "WorkBuddy",
         "com.alipay.dtcoder.ide": "AiWork",
         // Xiaomi MiMo desktop, mainland and overseas editions. Like Claude
@@ -224,9 +229,11 @@ struct TerminalActivator {
             return
         }
         // Google Antigravity desktop app (Hub) keeps all conversations inside one Electron
-        // window; bring it forward immediately and select the matching `/c/<id>` link
-        // in its Sidebar via macOS Accessibility. Antigravity IDE (`com.google.antigravity-ide`)
-        // uses workspace-level IDE windows and falls through to `activateIDEWindow`.
+        // window and does not yet implement `antigravity://conversation/<id>`. Bring it
+        // forward immediately and jump via its `Search Conversations` AX dialog (~30–60
+        // AX nodes, zero `AXEnhancedUserInterface`, zero Sidebar popup, zero clipboard
+        // mutation). Antigravity IDE (`com.google.antigravity-ide`) uses workspace-level
+        // IDE windows and falls through to `activateIDEWindow`.
         if shouldUseAntigravityHubActivation(session: session) {
             activateAntigravityConversation(
                 session: session,
@@ -252,7 +259,14 @@ struct TerminalActivator {
             // own thread. Raising the app left the user on whichever thread it
             // last showed.
             if let link = codexDesktopThreadLink(for: session) {
-                openInCodexDesktop(link, fallbackCwd: session.cwd)
+                openInCodexDesktop(link, fallbackCwd: session.cwd, generation: generation)
+                return
+            }
+            // OpenCode Desktop keeps sessions as tabs in one window: open the
+            // card's own session by deep link. Raising the app alone leaves
+            // the user on whichever session happened to be showing.
+            if let link = openCodeDesktopSessionLink(for: session, sessionId: sessionId) {
+                openInOpenCodeDesktop(link, fallbackCwd: session.cwd, generation: generation)
                 return
             }
             activateIDEWindow(bundleId: bundleId, cwd: session.cwd)
@@ -1549,21 +1563,124 @@ struct TerminalActivator {
     /// system's default handler need not be the one holding the thread. Codex
     /// brings its window back (minimized included) and shows the thread; if
     /// macOS can't deliver the link, the jump raises the app as before.
-    private static func openInCodexDesktop(_ link: URL, fallbackCwd: String?) {
-        let bundleId = AppState.codexAppBundleId
-        guard let codexURL = appURL(forBundleId: bundleId) else {
-            activateIDEWindow(bundleId: bundleId, cwd: fallbackCwd)
+    private static func openInCodexDesktop(
+        _ link: URL,
+        fallbackCwd: String?,
+        generation: UInt64
+    ) {
+        openInDesktopApp(
+            link,
+            bundleId: AppState.codexAppBundleId,
+            fallbackCwd: fallbackCwd,
+            generation: generation
+        )
+    }
+
+    /// `opencode://session/<id>` opens the card's own session in OpenCode
+    /// Desktop (`packages/desktop/apps/desktop/src/workspace/system/deep_links/session.rs`).
+    /// Desktop cards are keyed `opencode-<id>`; only a well-formed `ses...` id
+    /// from a native OpenCode Desktop session yields a link. A CLI run in a
+    /// terminal and malformed ids return nil so the click never opens a
+    /// guessed URL and falls back to app-level activation instead.
+    static func openCodeDesktopSessionLink(
+        for session: SessionSnapshot,
+        sessionId: String? = nil
+    ) -> URL? {
+        guard session.source == "opencode",
+              session.termBundleId == openCodeAppBundleId,
+              session.isNativeAppMode,
+              let rawId = openCodeProviderSessionId(for: session, sessionId: sessionId)
+        else { return nil }
+        return URL(string: "opencode://session/\(rawId)")
+    }
+
+    /// The server session id hidden in the card's key (`opencode-<id>`) or the
+    /// provider id, validated the way OpenCode's own parser does: `ses` + a
+    /// non-empty ASCII token of at most 256 bytes with no `..` traversal.
+    private static func openCodeProviderSessionId(
+        for session: SessionSnapshot,
+        sessionId: String?
+    ) -> String? {
+        var candidates: [String] = []
+        if let sessionId { candidates.append(sessionId) }
+        if let providerSessionId = session.providerSessionId { candidates.append(providerSessionId) }
+        for candidate in candidates {
+            let trimmed = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
+            let raw = trimmed.hasPrefix("opencode-")
+                ? String(trimmed.dropFirst("opencode-".count))
+                : trimmed
+            if isValidOpenCodeSessionId(raw) { return raw }
+        }
+        return nil
+    }
+
+    private static let allowedOpenCodeSessionIdChars = Set(
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._-"
+    )
+
+    private static func isValidOpenCodeSessionId(_ id: String) -> Bool {
+        guard id.utf8.count <= 256,
+              !id.contains(".."),
+              id.hasPrefix("ses") else { return false }
+        let tail = id.dropFirst(3)
+        guard !tail.isEmpty else { return false }
+        return tail.allSatisfy { allowedOpenCodeSessionIdChars.contains($0) }
+    }
+
+    /// Hands the link to the running OpenCode Desktop. Its deep-link machine
+    /// opens the session and brings the window forward; if macOS can't
+    /// deliver the link, the jump raises the app as before.
+    private static func openInOpenCodeDesktop(
+        _ link: URL,
+        fallbackCwd: String?,
+        generation: UInt64
+    ) {
+        openInDesktopApp(
+            link,
+            bundleId: openCodeAppBundleId,
+            fallbackCwd: fallbackCwd,
+            generation: generation
+        )
+    }
+
+    /// Delivers a deep link to a native desktop app and falls back to
+    /// `activateIDEWindow` on error only when `generation` is still current,
+    /// so a stale failure cannot steal focus from a newer jump.
+    static func openInDesktopApp(
+        _ link: URL,
+        bundleId: String,
+        fallbackCwd: String?,
+        generation: UInt64,
+        appURLProvider: (String) -> URL? = appURL(forBundleId:),
+        unhideRunningApp: (String) -> Void = { bundleId in
+            if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first,
+               running.isHidden {
+                running.unhide()
+            }
+        },
+        urlOpener: (URL, URL, @escaping (Error?) -> Void) -> Void = { link, appURL, completion in
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            NSWorkspace.shared.open([link], withApplicationAt: appURL, configuration: configuration) { _, error in
+                completion(error)
+            }
+        },
+        fallbackActivator: @escaping (String, String?) -> Void = { activateIDEWindow(bundleId: $0, cwd: $1) },
+        generationValidator: @escaping (UInt64) -> Bool = isCurrentActivationGeneration(_:)
+    ) {
+        guard let targetURL = appURLProvider(bundleId) else {
+            if generationValidator(generation) {
+                fallbackActivator(bundleId, fallbackCwd)
+            }
             return
         }
-        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleId).first,
-           running.isHidden {
-            running.unhide()
-        }
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = true
-        NSWorkspace.shared.open([link], withApplicationAt: codexURL, configuration: configuration) { _, error in
+        unhideRunningApp(bundleId)
+        urlOpener(link, targetURL) { error in
             guard error != nil else { return }
-            DispatchQueue.main.async { activateIDEWindow(bundleId: bundleId, cwd: fallbackCwd) }
+            DispatchQueue.main.async {
+                guard generationValidator(generation) else { return }
+                fallbackActivator(bundleId, fallbackCwd)
+            }
         }
     }
 
@@ -1888,25 +2005,12 @@ struct TerminalActivator {
         return components[1]
     }
 
-    /// Reads `[conversationId.lowercased(): title]` from currently open Antigravity
-    /// Sidebar links via Accessibility when permission is already granted.
+    /// Disabled by default: forcing `AXEnhancedUserInterface` / `AXManualAccessibility`
+    /// and crawling up to 12,000 Electron AX nodes stalls Google Antigravity.
+    /// Titles are read cheaply from `~/.gemini/antigravity/annotations/<id>.pbtxt`
+    /// via `SessionTitleStore.antigravityTitle(sessionId:)` instead.
     static func readOpenAntigravitySidebarTitles() -> [String: String] {
-        guard hasAccessibilityPermission(prompt: false),
-              let app = NSRunningApplication.runningApplications(withBundleIdentifier: "com.google.antigravity").first else {
-            return [:]
-        }
-        let appEl = AXUIElementCreateApplication(app.processIdentifier)
-        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
-        guard let windows = antigravityWindows(of: appEl) else { return [:] }
-        var titles: [String: String] = [:]
-        for window in windows {
-            guard let sidebar = findAntigravitySidebar(in: window) else { continue }
-            for (id, title) in collectAntigravitySidebarTitles(in: sidebar) where titles[id] == nil {
-                titles[id] = title
-            }
-        }
-        return titles
+        [:]
     }
 
     static func prioritizedAntigravityCollapsedGroupNames(
@@ -1960,6 +2064,305 @@ struct TerminalActivator {
         }
     }
 
+    /// Resolves the best exact conversation title for Antigravity's `Cmd+K` quick switcher.
+    /// Returns `nil` when no conversation title is known so jumping falls back cleanly
+    /// to plain window activation rather than selecting a random conversation.
+    static func antigravityQuickOpenQuery(
+        for session: SessionSnapshot,
+        sessionId: String?,
+        annotationsDir: String = NSHomeDirectory() + "/.gemini/antigravity/annotations"
+    ) -> String? {
+        if let raw = session.sessionTitle?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty {
+            return raw
+        }
+        for candidateId in antigravityCandidateConversationIDs(session: session, sessionId: sessionId) {
+            if let resolved = SessionTitleStore.antigravityTitle(
+                sessionId: candidateId,
+                annotationsDir: annotationsDir
+            )?.title.trimmingCharacters(in: .whitespacesAndNewlines),
+               !resolved.isEmpty {
+                return resolved
+            }
+        }
+        return nil
+    }
+
+    /// True when an Antigravity Hub window title already displays the target conversation,
+    /// handling truncation suffixes such as `"Continue Optimization - O..."`.
+    static func antigravityWindowTitleMatches(windowTitle: String, query: String) -> Bool {
+        let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalizedQuery.isEmpty else { return false }
+
+        var cleanedTitle = windowTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wasTruncated = cleanedTitle.hasSuffix("...") || cleanedTitle.hasSuffix("…")
+        if cleanedTitle.hasSuffix("...") {
+            cleanedTitle = String(cleanedTitle.dropLast(3))
+        } else if cleanedTitle.hasSuffix("…") {
+            cleanedTitle = String(cleanedTitle.dropLast(1))
+        }
+        let normalizedTitle = cleanedTitle.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normalizedTitle.isEmpty, normalizedTitle != "antigravity" else { return false }
+
+        if normalizedTitle.contains(normalizedQuery) {
+            return true
+        }
+        // Handle truncated titles like "Mobile Interface Redesign..." matching
+        // "Mobile Interface Redesign Suggestion".
+        if wasTruncated {
+            let titlePrefix = normalizedTitle.components(separatedBy: " - ").first?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? normalizedTitle
+            if titlePrefix.count >= 6, normalizedQuery.hasPrefix(titlePrefix) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /// Scores a row inside Antigravity's `Search Conversations` dialog against the
+    /// target conversation title. Returns `0` for non-matching rows or `"Show N more..."`.
+    static func antigravitySearchResultScore(
+        itemText: String,
+        primaryTitle: String? = nil,
+        query: String,
+        preferredProjectName: String? = nil
+    ) -> Int {
+        let normQuery = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normItem = itemText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !normQuery.isEmpty, !normItem.isEmpty else { return 0 }
+        if normItem.hasPrefix("show ") && normItem.contains("more...") {
+            return 0
+        }
+
+        let normPrimary = primaryTitle?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        var score = 0
+        if !normPrimary.isEmpty && normPrimary == normQuery {
+            score = 120
+        } else if normItem == normQuery || normItem.hasPrefix(normQuery + " ") {
+            score = 100
+        } else if !normPrimary.isEmpty && normPrimary.contains(normQuery) {
+            score = 70
+        } else if normItem.contains(normQuery) {
+            score = 50
+        }
+        if score == 0,
+           let prefix = truncatedTitlePrefix(from: normPrimary),
+           prefix.count >= 6,
+           normQuery.hasPrefix(prefix) {
+            score = 90
+        }
+        if score == 0 {
+            let firstLine = normItem.components(separatedBy: .newlines).first?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? normItem
+            if let prefix = truncatedTitlePrefix(from: firstLine, allowBeforeMetadata: true),
+               prefix.count >= 6,
+               normQuery.hasPrefix(prefix) {
+                score = 65
+            }
+        }
+        guard score > 0 else { return 0 }
+
+        if let project = preferredProjectName?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           !project.isEmpty,
+           normItem.contains(project) {
+            score += 20
+        }
+        return score
+    }
+
+    private static func truncatedTitlePrefix(
+        from text: String,
+        allowBeforeMetadata: Bool = false
+    ) -> String? {
+        guard !text.isEmpty else { return nil }
+        if text.hasSuffix("...") {
+            return text.dropLast(3).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if text.hasSuffix("…") {
+            return text.dropLast(1).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if allowBeforeMetadata {
+            if let range = text.range(of: "...") {
+                return text[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if let range = text.range(of: "…") {
+                return text[..<range.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+        return nil
+    }
+
+    private static func antigravityAXChildren(of el: AXUIElement) -> [AXUIElement] {
+        var ref: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(el, kAXChildrenAttribute as CFString, &ref) == .success else {
+            return []
+        }
+        return ref as? [AXUIElement] ?? []
+    }
+
+    private static func findAntigravityHubWebArea(in window: AXUIElement) -> (element: AXUIElement, url: String)? {
+        var queue: [(AXUIElement, Int)] = [(window, 0)]
+        var head = 0
+        while head < queue.count && head < 400 {
+            let (el, depth) = queue[head]
+            head += 1
+            if axStringAttribute(el, kAXRoleAttribute as CFString) == "AXWebArea",
+               let urlStr = axURLStringAttribute(el),
+               (urlStr.hasPrefix("http://127.0.0.1:") || urlStr.hasPrefix("http://localhost:")) {
+                return (el, urlStr)
+            }
+            if depth < 12 {
+                for child in antigravityAXChildren(of: el) {
+                    queue.append((child, depth + 1))
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func findAntigravitySearchConversationsButton(in hub: AXUIElement) -> AXUIElement? {
+        var queue: [(AXUIElement, Int)] = [(hub, 0)]
+        var head = 0
+        while head < queue.count && head < 450 {
+            let (el, depth) = queue[head]
+            head += 1
+            if axStringAttribute(el, kAXRoleAttribute as CFString) == "AXButton" {
+                let desc = axStringAttribute(el, kAXDescriptionAttribute as CFString) ?? ""
+                let title = axStringAttribute(el, kAXTitleAttribute as CFString) ?? ""
+                let label = desc.isEmpty ? title : desc
+                if label == "Search Conversations" || label == "搜索对话" || label == "搜索会话" {
+                    return el
+                }
+            }
+            if depth < 14 {
+                for child in antigravityAXChildren(of: el) {
+                    queue.append((child, depth + 1))
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func findAntigravitySearchDialog(in hub: AXUIElement) -> AXUIElement? {
+        var queue: [(AXUIElement, Int)] = [(hub, 0)]
+        var head = 0
+        while head < queue.count && head < 600 {
+            let (el, depth) = queue[head]
+            head += 1
+            if axStringAttribute(el, kAXSubroleAttribute as CFString) == "AXApplicationDialog" {
+                return el
+            }
+            if depth < 12 {
+                for child in antigravityAXChildren(of: el) {
+                    queue.append((child, depth + 1))
+                }
+            }
+        }
+        return nil
+    }
+
+    private static func searchDialogControls(in dialog: AXUIElement) -> (combo: AXUIElement?, list: AXUIElement?) {
+        var queue: [(AXUIElement, Int)] = [(dialog, 0)]
+        var head = 0
+        var combo: AXUIElement?
+        var list: AXUIElement?
+        while head < queue.count && head < 200 {
+            let (el, depth) = queue[head]
+            head += 1
+            let role = axStringAttribute(el, kAXRoleAttribute as CFString) ?? ""
+            if role == "AXComboBox" || role == "AXTextField" {
+                let placeholder = axStringAttribute(el, "AXPlaceholderValue" as CFString) ?? ""
+                if placeholder.localizedCaseInsensitiveContains("search") || placeholder.contains("搜索") {
+                    combo = el
+                }
+            } else if role == "AXList" && list == nil {
+                list = el
+            }
+            if combo != nil && list != nil { break }
+            if depth < 8 {
+                for child in antigravityAXChildren(of: el) {
+                    queue.append((child, depth + 1))
+                }
+            }
+        }
+        return (combo, list)
+    }
+
+    private static func findBestAntigravitySearchResult(
+        in list: AXUIElement,
+        query: String,
+        preferredProjectName: String?
+    ) -> (element: AXUIElement, score: Int)? {
+        let topChildren = antigravityAXChildren(of: list)
+        let candidateRows: [AXUIElement]
+        if topChildren.count == 1,
+           axStringAttribute(topChildren[0], kAXRoleAttribute as CFString) == "AXGroup" {
+            candidateRows = antigravityAXChildren(of: topChildren[0])
+        } else {
+            candidateRows = topChildren
+        }
+
+        var best: (element: AXUIElement, score: Int)?
+        for row in candidateRows {
+            let itemText = axStringAttribute(row, kAXValueAttribute as CFString) ?? ""
+            let subChildren = antigravityAXChildren(of: row)
+            let primaryTitle = subChildren.first.flatMap { axStringAttribute($0, kAXValueAttribute as CFString) }
+            let score = antigravitySearchResultScore(
+                itemText: itemText,
+                primaryTitle: primaryTitle,
+                query: query,
+                preferredProjectName: preferredProjectName
+            )
+            if score > (best?.score ?? 0) {
+                best = (row, score)
+            }
+        }
+        return best
+    }
+
+    private static func postAntigravityKeyCombo(
+        pid: pid_t,
+        virtualKey: CGKeyCode,
+        flags: CGEventFlags = []
+    ) {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let source = CGEventSource(stateID: .combinedSessionState) else { return }
+        if let down = CGEvent(keyboardEventSource: source, virtualKey: virtualKey, keyDown: true) {
+            down.flags = flags
+            down.post(tap: .cghidEventTap)
+        }
+        if let up = CGEvent(keyboardEventSource: source, virtualKey: virtualKey, keyDown: false) {
+            up.flags = flags
+            up.post(tap: .cghidEventTap)
+        }
+    }
+
+    private static func postAntigravityUnicodeString(pid: pid_t, text: String) {
+        guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let source = CGEventSource(stateID: .combinedSessionState) else { return }
+        let utf16 = Array(text.utf16)
+        guard !utf16.isEmpty else { return }
+        let chunkSize = 20
+        var offset = 0
+        while offset < utf16.count {
+            let end = min(offset + chunkSize, utf16.count)
+            var chunk = Array(utf16[offset..<end])
+            if let down = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: true) {
+                down.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+                down.post(tap: .cghidEventTap)
+            }
+            if let up = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: false) {
+                up.keyboardSetUnicodeString(stringLength: chunk.count, unicodeString: &chunk)
+                up.post(tap: .cghidEventTap)
+            }
+            offset = end
+        }
+    }
+
+    private static func dismissAntigravitySearchDialog(pid: pid_t) {
+        postAntigravityKeyCombo(pid: pid, virtualKey: 53) // kVK_Escape
+    }
+
     private static func activateAntigravityConversation(
         session: SessionSnapshot,
         sessionId: String?,
@@ -1975,11 +2378,10 @@ struct TerminalActivator {
         app.activate()
 
         let candidates = antigravityCandidateConversationIDs(session: session, sessionId: sessionId)
-        guard !candidates.isEmpty else { return }
-        guard hasAccessibilityPermission(prompt: false) else {
-            // Prompt the user to grant Accessibility permission instead of silently failing.
+        let query = antigravityQuickOpenQuery(for: session, sessionId: sessionId)
+        let hasAX = hasAccessibilityPermission(prompt: false)
+        if !hasAX, (!candidates.isEmpty || query != nil) {
             _ = hasAccessibilityPermission(prompt: true)
-            return
         }
         let pid = app.processIdentifier
         let projectName: String? = {
@@ -1989,118 +2391,191 @@ struct TerminalActivator {
         }()
 
         DispatchQueue.global(qos: .userInteractive).async {
+            // Electron apps require `openApplication` (off main thread) for reliable
+            // macOS cross-Space window switching; `app.activate()` alone often stays
+            // on the current Space.
             if !wasFrontmost,
                isCurrentActivationGeneration(generation),
                let appURL = Self.appURL(forBundleId: bundleId) {
                 let cfg = NSWorkspace.OpenConfiguration()
                 cfg.activates = true
                 NSWorkspace.shared.openApplication(at: appURL, configuration: cfg)
+                for _ in 0..<7 {
+                    guard isCurrentActivationGeneration(generation) else { return }
+                    if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
+                        break
+                    }
+                    usleep(80_000)
+                }
             }
 
+            guard hasAX, (!candidates.isEmpty || query != nil) else { return }
+
+            // Targeted Hub lookup only (~20–60 nodes). Chromium/Electron keeps its
+            // AXWebArea unexposed on freshly launched processes until accessibility
+            // is enabled once per process; enable it lazily ONLY when no Hub WebArea
+            // is found yet, and never click Toggle Sidebar or crawl the full tree.
             let appEl = AXUIElementCreateApplication(pid)
-            // Electron/Chromium exposes its DOM accessibility tree asynchronously when
-            // AXEnhancedUserInterface or AXManualAccessibility is enabled.
-            AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-            AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+            var didEnableAX = false
+            var targetWindow: AXUIElement?
+            var targetHub: AXUIElement?
+            var searchBtn: AXUIElement?
+            var existingDialog: AXUIElement?
+            var fallbackWindow: AXUIElement?
+            var fallbackHub: AXUIElement?
 
-            let retryDelaysMicros: [useconds_t] = [0, 80_000, 140_000, 200_000, 260_000, 320_000]
-            var observedSidebars: [(window: AXUIElement, sidebar: AXUIElement)] = []
-
-            for delay in retryDelaysMicros {
-                if delay > 0 { usleep(delay) }
+            for waitUs: useconds_t in [0, 120_000, 180_000, 220_000, 260_000, 300_000, 350_000] {
+                if waitUs > 0 { usleep(waitUs) }
                 guard isCurrentActivationGeneration(generation) else { return }
                 guard let windows = antigravityWindows(of: appEl), !windows.isEmpty else { continue }
 
-                if let matchedWindow = windows.first(where: {
-                    windowWebAreaMatchesAnyConversation($0, candidates: candidates)
-                }) {
-                    guard isCurrentActivationGeneration(generation) else { return }
-                    AXUIElementPerformAction(matchedWindow, kAXRaiseAction as CFString)
-                    if let toggleBtn = findAntigravityToggleSidebarButton(in: matchedWindow),
-                       axBoolAttribute(toggleBtn, kAXFocusedAttribute as CFString) == true {
-                        blurAntigravityToggleSidebarButton(toggleBtn, in: matchedWindow)
-                    }
-                    return
-                }
-
-                observedSidebars = windows.compactMap { window in
-                    findAntigravitySidebar(in: window).map { (window, $0) }
-                }
-                guard !observedSidebars.isEmpty else { continue }
-                guard observedSidebars.contains(where: { sidebarHasHydratedContent($0.sidebar) }) else { continue }
-
-                if selectAntigravityConversation(
-                    in: observedSidebars,
-                    candidates: candidates,
-                    preferredProjectName: projectName,
-                    generation: generation
-                ) {
-                    return
-                }
-                break
-            }
-
-            // Never toggle an already-open Sidebar closed/open: check Toggle Sidebar's
-            // AXExpanded state first, and only temporarily expand if genuinely collapsed.
-            if observedSidebars.isEmpty, let windows = antigravityWindows(of: appEl) {
+                var foundHubWin: AXUIElement?
+                var foundHub: AXUIElement?
+                var foundHubURL: String?
                 for window in windows {
+                    if let hubMatch = findAntigravityHubWebArea(in: window) {
+                        if candidates.contains(where: { antigravityConversationLinkMatches(urlString: hubMatch.url, conversationId: $0) }) {
+                            guard isCurrentActivationGeneration(generation) else { return }
+                            AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+                            return
+                        }
+                        if foundHub == nil {
+                            foundHubWin = window
+                            foundHub = hubMatch.element
+                            foundHubURL = hubMatch.url
+                        }
+                    } else if candidates.isEmpty,
+                              let query,
+                              let title = axStringAttribute(window, kAXTitleAttribute as CFString),
+                              antigravityWindowTitleMatches(windowTitle: title, query: query) {
+                        guard isCurrentActivationGeneration(generation) else { return }
+                        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+                        return
+                    }
+                }
+
+                guard let win = foundHubWin, let hub = foundHub else {
+                    if !didEnableAX {
+                        didEnableAX = true
+                        // Electron 3x requires AXEnhancedUserInterface (even when it returns
+                        // kAXErrorNoValue) alongside AXManualAccessibility to expose AXWebArea.
+                        AXUIElementSetAttributeValue(appEl, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+                        AXUIElementSetAttributeValue(appEl, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+                    }
+                    continue
+                }
+                guard let query else {
+                    AXUIElementPerformAction(win, kAXRaiseAction as CFString)
+                    return
+                }
+                // Only short-circuit by window title when the Hub URL does not carry
+                // a distinct `/c/<id>` (prevents sticking on duplicate-titled threads).
+                let hasDistinctConversationURL = foundHubURL.map { extractAntigravityConversationId(from: $0) != nil } ?? false
+                if !hasDistinctConversationURL,
+                   let title = axStringAttribute(win, kAXTitleAttribute as CFString),
+                   antigravityWindowTitleMatches(windowTitle: title, query: query) {
+                    AXUIElementPerformAction(win, kAXRaiseAction as CFString)
+                    return
+                }
+                fallbackWindow = win
+                fallbackHub = hub
+                if let alreadyOpen = findAntigravitySearchDialog(in: hub) {
+                    targetWindow = win
+                    targetHub = hub
+                    existingDialog = alreadyOpen
+                    break
+                }
+                if let btn = findAntigravitySearchConversationsButton(in: hub) {
+                    targetWindow = win
+                    targetHub = hub
+                    searchBtn = btn
+                    break
+                }
+            }
+
+            if targetHub == nil {
+                targetWindow = fallbackWindow
+                targetHub = fallbackHub
+            }
+            guard let window = targetWindow,
+                  let hub = targetHub,
+                  let query else { return }
+
+            var dialog: AXUIElement? = existingDialog
+            if dialog == nil {
+                if let searchBtn {
+                    AXUIElementPerformAction(searchBtn, kAXPressAction as CFString)
+                } else if NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
+                    postAntigravityKeyCombo(pid: pid, virtualKey: 40, flags: .maskCommand) // Cmd+K
+                } else {
+                    return
+                }
+
+                for waitUs: useconds_t in [60_000, 60_000, 80_000, 100_000, 120_000] {
+                    usleep(waitUs)
                     guard isCurrentActivationGeneration(generation) else { return }
-                    guard windowHasLoadedAntigravityHub(window) else { continue }
-                    guard let toggleBtn = findAntigravityToggleSidebarButton(in: window) else { continue }
-                    let action = antigravitySidebarToggleAction(
-                        isExpanded: axBoolAttribute(toggleBtn, kAXExpandedAttribute as CFString)
-                    )
-                    switch action {
-                    case .waitForHydration:
-                        for waitUs: useconds_t in [200_000, 250_000, 300_000] {
-                            usleep(waitUs)
-                            guard isCurrentActivationGeneration(generation) else { return }
-                            if let sidebar = findAntigravitySidebar(in: window),
-                               sidebarHasHydratedContent(sidebar),
-                               selectAntigravityConversation(
-                                   in: [(window, sidebar)],
-                                   candidates: candidates,
-                                   preferredProjectName: projectName,
-                                   generation: generation
-                               ) {
-                                return
-                            }
-                        }
-                        return
-                    case .expandThenRestore:
-                        AXUIElementPerformAction(toggleBtn, kAXPressAction as CFString)
-                        for waitUs: useconds_t in [120_000, 160_000] {
-                            usleep(waitUs)
-                            guard isCurrentActivationGeneration(generation) else { return }
-                            if let sidebar = findAntigravitySidebar(in: window),
-                               sidebarHasHydratedContent(sidebar) {
-                                _ = selectAntigravityConversation(
-                                    in: [(window, sidebar)],
-                                    candidates: candidates,
-                                    preferredProjectName: projectName,
-                                    generation: generation
-                                )
-                                break
-                            }
-                        }
-                        usleep(120_000)
-                        if isCurrentActivationGeneration(generation),
-                           let restoreBtn = findAntigravityToggleSidebarButton(in: window),
-                           axBoolAttribute(restoreBtn, kAXExpandedAttribute as CFString) == true {
-                            AXUIElementPerformAction(restoreBtn, kAXPressAction as CFString)
-                            blurAntigravityToggleSidebarButton(restoreBtn, in: window)
-                            usleep(30_000)
-                            if isCurrentActivationGeneration(generation),
-                               axBoolAttribute(restoreBtn, kAXFocusedAttribute as CFString) == true {
-                                blurAntigravityToggleSidebarButton(restoreBtn, in: window)
-                            }
-                        }
-                        return
-                    case .skip:
-                        continue
+                    if let found = findAntigravitySearchDialog(in: hub) {
+                        dialog = found
+                        break
                     }
                 }
             }
+            guard let dialog else { return }
+
+            let controls = searchDialogControls(in: dialog)
+            guard let list = controls.list else {
+                dismissAntigravitySearchDialog(pid: pid)
+                return
+            }
+
+            // Fast path: if the conversation is already in the top ~30 visible rows,
+            // press it directly without filtering (~200–300ms total).
+            if let fastMatch = findBestAntigravitySearchResult(
+                in: list,
+                query: query,
+                preferredProjectName: projectName
+            ), fastMatch.score >= 100 {
+                guard isCurrentActivationGeneration(generation) else { return }
+                AXUIElementPerformAction(fastMatch.element, kAXPressAction as CFString)
+                AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+                return
+            }
+
+            // Filtered path: focus + set the input value directly (no clipboard
+            // touched, no IME races). If React ignores the direct AXValue write,
+            // fall back once to Cmd+A + Unicode CGEvent typing so `onChange` fires.
+            if let combo = controls.combo {
+                AXUIElementSetAttributeValue(combo, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                AXUIElementSetAttributeValue(combo, kAXValueAttribute as CFString, query as CFString)
+                var didTrySyntheticTyping = false
+                let filterWaits: [useconds_t] = [80_000, 80_000, 100_000, 120_000, 120_000]
+                for (attempt, waitUs) in filterWaits.enumerated() {
+                    usleep(waitUs)
+                    guard isCurrentActivationGeneration(generation) else { return }
+                    let currentList = searchDialogControls(in: dialog).list ?? list
+                    let minFilterScore = didTrySyntheticTyping ? 65 : 90
+                    if let filteredMatch = findBestAntigravitySearchResult(
+                        in: currentList,
+                        query: query,
+                        preferredProjectName: projectName
+                    ), filteredMatch.score >= minFilterScore {
+                        AXUIElementPerformAction(filteredMatch.element, kAXPressAction as CFString)
+                        AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+                        return
+                    }
+                    if attempt == 0,
+                       !didTrySyntheticTyping,
+                       NSWorkspace.shared.frontmostApplication?.processIdentifier == pid {
+                        didTrySyntheticTyping = true
+                        AXUIElementSetAttributeValue(combo, kAXFocusedAttribute as CFString, kCFBooleanTrue)
+                        postAntigravityKeyCombo(pid: pid, virtualKey: 0, flags: .maskCommand) // Cmd+A
+                        postAntigravityUnicodeString(pid: pid, text: query)
+                    }
+                }
+            }
+
+            // Clean up so no orphan dialog remains if nothing matched.
+            dismissAntigravitySearchDialog(pid: pid)
         }
     }
 

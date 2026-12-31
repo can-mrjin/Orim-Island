@@ -475,6 +475,138 @@ final class GoogleAntigravitySupportTests: XCTestCase {
         )
     }
 
+    func testAntigravityQuickOpenQueryUsesSessionTitleThenAnnotationFallback() throws {
+        let dir = NSTemporaryDirectory() + "agy-ann-" + UUID().uuidString
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+
+        let convId = "conv-annotation-1"
+        try #"title:"2027届校招全域情报巡检""#.write(
+            toFile: (dir as NSString).appendingPathComponent("\(convId).pbtxt"),
+            atomically: true,
+            encoding: .utf8
+        )
+
+        var titled = SessionSnapshot()
+        titled.source = "google-antigravity"
+        titled.sessionTitle = "  Continue Optimization  "
+        titled.providerSessionId = convId
+        XCTAssertEqual(
+            TerminalActivator.antigravityQuickOpenQuery(for: titled, sessionId: convId, annotationsDir: dir),
+            "Continue Optimization"
+        )
+
+        var untitled = SessionSnapshot()
+        untitled.source = "google-antigravity"
+        untitled.providerSessionId = convId
+        XCTAssertEqual(
+            TerminalActivator.antigravityQuickOpenQuery(for: untitled, sessionId: convId, annotationsDir: dir),
+            "2027届校招全域情报巡检"
+        )
+
+        var missing = SessionSnapshot()
+        missing.source = "google-antigravity"
+        missing.providerSessionId = "unknown-id"
+        XCTAssertNil(
+            TerminalActivator.antigravityQuickOpenQuery(for: missing, sessionId: "unknown-id", annotationsDir: dir)
+        )
+    }
+
+    func testAntigravityWindowTitleMatchesExactAndTruncatedTitles() {
+        XCTAssertTrue(
+            TerminalActivator.antigravityWindowTitleMatches(
+                windowTitle: "Continue Optimization - Orim Island - Antigravity",
+                query: "Continue Optimization"
+            )
+        )
+        XCTAssertTrue(
+            TerminalActivator.antigravityWindowTitleMatches(
+                windowTitle: "Mobile Interface Redesign...",
+                query: "Mobile Interface Redesign Suggestion"
+            )
+        )
+        XCTAssertFalse(
+            TerminalActivator.antigravityWindowTitleMatches(
+                windowTitle: "Antigravity",
+                query: "Continue Optimization"
+            )
+        )
+        XCTAssertFalse(
+            TerminalActivator.antigravityWindowTitleMatches(
+                windowTitle: "Continue Optimization - Orim Island",
+                query: "Mobile Interface Redesign Suggestion"
+            )
+        )
+    }
+
+    func testAntigravitySearchResultScorePrefersExactTitleAndProject() {
+        let exact = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Quant Commit Check 量化模型研究 /quant-commit-check",
+            primaryTitle: "Quant Commit Check",
+            query: "Quant Commit Check",
+            preferredProjectName: "量化模型研究"
+        )
+        let longer = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Quant Commit Check Audit Meaning 量化模型研究",
+            primaryTitle: "Quant Commit Check Audit Meaning",
+            query: "Quant Commit Check",
+            preferredProjectName: "量化模型研究"
+        )
+        let otherProject = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Quant Commit Check Other Project",
+            primaryTitle: "Quant Commit Check",
+            query: "Quant Commit Check",
+            preferredProjectName: "量化模型研究"
+        )
+        let showMore = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Show 561 more...",
+            primaryTitle: nil,
+            query: "show",
+            preferredProjectName: nil
+        )
+        XCTAssertGreaterThan(exact, longer)
+        XCTAssertGreaterThan(exact, otherProject)
+        XCTAssertEqual(showMore, 0)
+    }
+
+    func testAntigravitySearchResultScoreMatchesTruncatedTitles() {
+        let truncatedAscii = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Mobile Interface Redesign... Other Project",
+            primaryTitle: "Mobile Interface Redesign...",
+            query: "Mobile Interface Redesign Suggestion",
+            preferredProjectName: "Orim Island"
+        )
+        let truncatedUnicodeWithProject = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Mobile Interface Redesign… Orim Island",
+            primaryTitle: "Mobile Interface Redesign…",
+            query: "Mobile Interface Redesign Suggestion",
+            preferredProjectName: "Orim Island"
+        )
+        let truncatedItemOnly = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Mobile Interface Redesign... Orim Island 2m",
+            primaryTitle: nil,
+            query: "Mobile Interface Redesign Suggestion",
+            preferredProjectName: "Orim Island"
+        )
+        let tooShortPrefix = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Fix... Orim Island",
+            primaryTitle: "Fix...",
+            query: "Fix Antigravity jump reliability",
+            preferredProjectName: "Orim Island"
+        )
+        let showMore = TerminalActivator.antigravitySearchResultScore(
+            itemText: "Show 5 more...",
+            primaryTitle: "Show 5 more...",
+            query: "Show 5 more conversations",
+            preferredProjectName: nil
+        )
+        XCTAssertEqual(truncatedAscii, 90)
+        XCTAssertEqual(truncatedUnicodeWithProject, 110)
+        XCTAssertEqual(truncatedItemOnly, 85)
+        XCTAssertEqual(tooShortPrefix, 0)
+        XCTAssertEqual(showMore, 0)
+    }
+
     @MainActor
     func testAntigravityPreInvocationSetsProcessingCapturesMetadataAndSkipsSharedDaemonPid() throws {
         let state = AppState()
@@ -590,12 +722,26 @@ final class GoogleAntigravitySupportTests: XCTestCase {
         XCTAssertEqual(appState.sessions[sid]?.currentTool, "BackgroundTask")
         XCTAssertFalse(appState.isSessionUnread(sid))
 
-        // Final Stop with fullyIdle: true -> transitions to idle and marks unread completion.
+        // Continuation still active even if fullyIdle is true -> stay running, no premature chime/unread.
         appState.handleEvent(try makeAgyEvent([
             "hook_event_name": "Stop",
             "_source": "google-antigravity",
             "session_id": sid,
             "fullyIdle": true,
+            "continuationActive": true,
+            "terminationReason": "NO_TOOL_CALL",
+        ]))
+        XCTAssertEqual(appState.sessions[sid]?.status, .running)
+        XCTAssertEqual(appState.sessions[sid]?.currentTool, "BackgroundTask")
+        XCTAssertFalse(appState.isSessionUnread(sid))
+
+        // Final Stop with fullyIdle: true & continuationActive: false -> transitions to idle and marks unread completion.
+        appState.handleEvent(try makeAgyEvent([
+            "hook_event_name": "Stop",
+            "_source": "google-antigravity",
+            "session_id": sid,
+            "fullyIdle": true,
+            "continuationActive": false,
             "terminationReason": "NO_TOOL_CALL",
             "last_assistant_message": "Build complete",
         ]))

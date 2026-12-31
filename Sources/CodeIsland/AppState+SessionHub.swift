@@ -97,8 +97,33 @@ extension AppState {
     }
 
     func markSessionRead(_ sessionId: String) {
-        guard isSessionUnread(sessionId) else { return }
-        SessionHubEngine.markRead(sessionId: sessionId, state: &hubState)
+        if isSessionUnread(sessionId) {
+            SessionHubEngine.markRead(sessionId: sessionId, state: &hubState)
+            if unreadSessionCount == 0 {
+                glanceCompletionActive = false
+            }
+            persistHubState()
+            refreshDerivedState()
+        } else if glanceCompletionActive && unreadSessionCount == 0 {
+            glanceCompletionActive = false
+            refreshDerivedState()
+        }
+    }
+
+    func markFrontmostAppSessionsRead(
+        isFrontmost: (SessionSnapshot) -> Bool = TerminalVisibilityDetector.isTerminalFrontmostForSession
+    ) {
+        guard !hubState.unreadSince.isEmpty else { return }
+        var didMarkAny = false
+        for sessionId in Array(hubState.unreadSince.keys) {
+            guard let session = sessions[sessionId], isFrontmost(session) else { continue }
+            SessionHubEngine.markRead(sessionId: sessionId, state: &hubState)
+            didMarkAny = true
+        }
+        guard didMarkAny else { return }
+        if unreadSessionCount == 0 {
+            glanceCompletionActive = false
+        }
         persistHubState()
         refreshDerivedState()
     }
@@ -440,40 +465,11 @@ extension AppState {
     // MARK: - Antigravity Sidebar Title Backfill
 
     func backfillAntigravitySidebarTitlesIfNeeded(now: Date = Date()) {
-        guard !RuntimeEnvironment.isRunningTests && !RuntimeEnvironment.isIsolated else { return }
-        if antigravityTitleObserver == nil {
-            antigravityTitleObserver = NotificationCenter.default.addObserver(
-                forName: .codeIslandAntigravityTitlesObserved,
-                object: nil,
-                queue: .main
-            ) { [weak self] note in
-                guard let titles = note.userInfo?["titles"] as? [String: String] else { return }
-                Task { @MainActor [weak self] in
-                    self?.applyAntigravitySidebarTitles(titles)
-                }
-            }
-        }
-        let needsTitle = sessions.values.contains { snap in
-            Self.isAntigravitySource(snap.source)
-                && (snap.sessionTitle?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
-        }
-        guard needsTitle,
-              !antigravityTitleScanInFlight,
-              now.timeIntervalSince(lastAntigravityTitleScan) >= Self.antigravityLinkScanCooldown else {
-            return
-        }
-        antigravityTitleScanInFlight = true
-        lastAntigravityTitleScan = now
-        DispatchQueue.global(qos: .utility).async { [weak self] in
-            let titles = TerminalActivator.readOpenAntigravitySidebarTitles()
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.antigravityTitleScanInFlight = false
-                if !titles.isEmpty {
-                    self.applyAntigravitySidebarTitles(titles)
-                }
-            }
-        }
+        // Automatic AX sidebar title scanning is disabled: enabling
+        // `AXEnhancedUserInterface` / `AXManualAccessibility` and crawling
+        // Electron's AX tree stalls Google Antigravity whenever the session list
+        // expands. Titles come from `SessionTitleStore.antigravityTitle` instead.
+        _ = now
     }
 
     func applyAntigravitySidebarTitles(_ titles: [String: String]) {

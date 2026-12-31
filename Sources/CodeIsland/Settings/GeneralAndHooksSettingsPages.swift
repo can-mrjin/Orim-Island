@@ -13,6 +13,9 @@ struct GeneralPage: View {
     @AppStorage(SettingsKey.hoverExpandDelay) private var hoverExpandDelay = SettingsDefaults.hoverExpandDelay
     @AppStorage(SettingsKey.smartSuppress) private var smartSuppress = SettingsDefaults.smartSuppress
     @AppStorage(SettingsKey.collapseOnMouseLeave) private var collapseOnMouseLeave = SettingsDefaults.collapseOnMouseLeave
+    @AppStorage(SettingsKey.hideInFullscreen) private var hideInFullscreen = SettingsDefaults.hideInFullscreen
+    @AppStorage(SettingsKey.hideWhenNoSession) private var hideWhenNoSession = SettingsDefaults.hideWhenNoSession
+    @AppStorage(SettingsKey.autoCollapseAfterSessionJump) private var autoCollapseAfterSessionJump = SettingsDefaults.autoCollapseAfterSessionJump
     @State private var launchAtLogin: Bool
 
     init() {
@@ -75,6 +78,7 @@ struct GeneralPage: View {
                     range: NotchHoverInteraction.expandDelayRange,
                     step: NotchHoverInteraction.expandDelayStep,
                     tickCount: 10,
+                    defaultValue: SettingsDefaults.hoverExpandDelay,
                     disabled: !hoverToExpand
                 )
 
@@ -92,6 +96,30 @@ struct GeneralPage: View {
                     title: l10n["collapse_on_mouse_leave"],
                     subtitle: l10n["collapse_on_mouse_leave_desc"],
                     isOn: $collapseOnMouseLeave
+                )
+
+                FlowSettingsDivider()
+
+                FlowSettingsToggleRow(
+                    title: l10n["auto_collapse_after_session_jump"],
+                    subtitle: l10n["auto_collapse_after_session_jump_desc"],
+                    isOn: $autoCollapseAfterSessionJump
+                )
+            }
+
+            FlowSettingsSection(title: l10n.effectiveLanguage.hasPrefix("zh") ? "显隐" : "Visibility") {
+                FlowSettingsToggleRow(
+                    title: l10n["hide_in_fullscreen"],
+                    subtitle: l10n["hide_in_fullscreen_desc"],
+                    isOn: $hideInFullscreen
+                )
+
+                FlowSettingsDivider()
+
+                FlowSettingsToggleRow(
+                    title: l10n["hide_when_no_session"],
+                    subtitle: l10n["hide_when_no_session_desc"],
+                    isOn: $hideWhenNoSession
                 )
             }
 
@@ -156,6 +184,7 @@ struct HooksPage: View {
     @State private var newExtraDirPath = ""
     @State private var extraDirMessage = ""
     @State private var extraDirMessageIsError = false
+    @State private var showAdvancedIntegrations = false
 
     private func refreshCLIStatuses() {
         for cli in ConfigInstaller.allCLIs {
@@ -336,142 +365,153 @@ struct HooksPage: View {
 
             ClaudeDesktopCoworkSection(appState: appState)
 
-            FlowSettingsSection(title: l10n["extra_config_dirs_title"], footer: l10n["extra_config_dirs_desc"]) {
-                FlowSettingsRow {
-                    VStack(alignment: .leading, spacing: 8) {
-                        HStack(spacing: 8) {
-                            Picker("", selection: $newExtraDirCLI) {
-                                ForEach(ConfigDirCLI.allCases, id: \.self) { cli in
-                                    Text(cli.displayName).tag(cli)
+            FlowSettingsSection {
+                DisclosureGroup(isExpanded: $showAdvancedIntegrations) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Divider().opacity(0.4)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(l10n["extra_config_dirs_title"])
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            HStack(spacing: 8) {
+                                Picker("", selection: $newExtraDirCLI) {
+                                    ForEach(ConfigDirCLI.allCases, id: \.self) { cli in
+                                        Text(cli.displayName).tag(cli)
+                                    }
                                 }
+                                .labelsHidden()
+                                .fixedSize()
+
+                                TextField(
+                                    "",
+                                    text: $newExtraDirPath,
+                                    prompt: Text(String(format: l10n["extra_config_dirs_placeholder"], newExtraDirCLI.environmentKey))
+                                )
+                                .labelsHidden()
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 12, design: .monospaced))
+                                .autocorrectionDisabled(true)
+                                .onSubmit(addExtraConfigDir)
+
+                                Button(l10n["extra_config_dirs_choose"], action: chooseExtraConfigDir)
+                                Button(l10n["extra_config_dirs_add"], action: addExtraConfigDir)
+                                    .disabled(newExtraDirPath.trimmingCharacters(in: .whitespaces).isEmpty)
                             }
-                            .labelsHidden()
-                            .fixedSize()
-
-                            TextField(
-                                "",
-                                text: $newExtraDirPath,
-                                prompt: Text(String(format: l10n["extra_config_dirs_placeholder"], newExtraDirCLI.environmentKey))
-                            )
-                            .labelsHidden()
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12, design: .monospaced))
-                            .autocorrectionDisabled(true)
-                            .onSubmit(addExtraConfigDir)
-
-                            Button(l10n["extra_config_dirs_choose"], action: chooseExtraConfigDir)
-                            Button(l10n["extra_config_dirs_add"], action: addExtraConfigDir)
-                                .disabled(newExtraDirPath.trimmingCharacters(in: .whitespaces).isEmpty)
-                        }
-
-                        if !extraDirMessage.isEmpty {
-                            HStack(alignment: .top, spacing: 5) {
-                                Image(systemName: extraDirMessageIsError ? "xmark.circle.fill" : "checkmark.circle.fill")
-                                    .foregroundStyle(extraDirMessageIsError ? .red : .green)
-                                Text(extraDirMessage)
-                                    .font(.system(size: 11.5))
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-                }
-            }
-
-            FlowSettingsSection(title: "Custom CLIs") {
-                let customItems = ConfigInstaller.customCLIConfigs()
-                if customItems.isEmpty {
-                    FlowSettingsRow {
-                        Text("No custom CLI configured")
-                            .font(.system(size: 12.5))
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    ForEach(Array(customItems.enumerated()), id: \.element.id) { idx, item in
-                        if idx > 0 { FlowSettingsDivider() }
-                        FlowSettingsRow {
-                            HStack(alignment: .center, spacing: 8) {
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.name)
-                                        .font(.system(size: 13.5))
-                                    Text("\(item.source) · \(item.configPath)")
-                                        .font(.system(size: 11, design: .monospaced))
+                            if !extraDirMessage.isEmpty {
+                                HStack(alignment: .top, spacing: 5) {
+                                    Image(systemName: extraDirMessageIsError ? "xmark.circle.fill" : "checkmark.circle.fill")
+                                        .foregroundStyle(extraDirMessageIsError ? .red : .green)
+                                    Text(extraDirMessage)
+                                        .font(.system(size: 11.5))
                                         .foregroundStyle(.secondary)
+                                        .textSelection(.enabled)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
+                            }
+                        }
+
+                        Divider().opacity(0.4)
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Custom CLIs")
+                                .font(.system(size: 12.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                            let customItems = ConfigInstaller.customCLIConfigs()
+                            if customItems.isEmpty {
+                                Text("No custom CLI configured")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.tertiary)
+                            } else {
+                                ForEach(customItems) { item in
+                                    HStack(alignment: .center, spacing: 8) {
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(item.name)
+                                                .font(.system(size: 13))
+                                            Text("\(item.source) · \(item.configPath)")
+                                                .font(.system(size: 11, design: .monospaced))
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        Spacer()
+                                        Button(role: .destructive) {
+                                            _ = ConfigInstaller.setEnabled(source: item.source, enabled: false)
+                                            _ = ConfigInstaller.removeCustomCLI(source: item.source)
+                                            refreshCLIStatuses()
+                                            refreshKey += 1
+                                        } label: {
+                                            Image(systemName: "trash")
+                                        }
+                                        .buttonStyle(.borderless)
+                                    }
+                                }
+                            }
+
+                            TextField("Name (e.g. MyTool)", text: $customName)
+                                .textFieldStyle(.roundedBorder)
+                            TextField("Source (e.g. mytool)", text: $customSource)
+                                .textFieldStyle(.roundedBorder)
+                            TextField("Config path (e.g. .mytool/settings.json)", text: $customConfigPath)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 12, design: .monospaced))
+                            TextField("Config key", text: $customConfigKey)
+                                .textFieldStyle(.roundedBorder)
+                                .font(.system(size: 12, design: .monospaced))
+                            HStack {
+                                Text("Template")
+                                    .font(.system(size: 13))
                                 Spacer()
-                                Button(role: .destructive) {
-                                    _ = ConfigInstaller.setEnabled(source: item.source, enabled: false)
-                                    _ = ConfigInstaller.removeCustomCLI(source: item.source)
+                                Picker("", selection: $customFormat) {
+                                    Text("Claude").tag(HookFormat.claude)
+                                    Text("Codex/Gemini").tag(HookFormat.nested)
+                                    Text("Cursor").tag(HookFormat.flat)
+                                    Text("Copilot").tag(HookFormat.copilot)
+                                }
+                                .labelsHidden()
+                                .fixedSize()
+                            }
+                            HStack {
+                                Spacer()
+                                Button("Add Custom CLI") {
+                                    let result = ConfigInstaller.addCustomCLI(
+                                        name: customName,
+                                        source: customSource,
+                                        configPath: customConfigPath,
+                                        format: customFormat,
+                                        configKey: customConfigKey
+                                    )
+                                    statusMessage = result.message
+                                    statusIsError = !result.ok
+                                    guard result.ok else { return }
+
+                                    let normalizedSource = customSource
+                                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                                        .lowercased()
+                                    _ = ConfigInstaller.setEnabled(source: normalizedSource, enabled: true)
+                                    customName = ""
+                                    customSource = ""
+                                    customConfigPath = ""
+                                    customConfigKey = "hooks"
+                                    customFormat = .claude
                                     refreshCLIStatuses()
                                     refreshKey += 1
-                                } label: {
-                                    Image(systemName: "trash")
                                 }
-                                .buttonStyle(.borderless)
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.regular)
                             }
                         }
                     }
-                }
-
-                FlowSettingsDivider()
-
-                FlowSettingsRow {
-                    VStack(alignment: .leading, spacing: 8) {
-                        TextField("Name (e.g. MyTool)", text: $customName)
-                            .textFieldStyle(.roundedBorder)
-                        TextField("Source (e.g. mytool)", text: $customSource)
-                            .textFieldStyle(.roundedBorder)
-                        TextField("Config path (e.g. .mytool/settings.json)", text: $customConfigPath)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12, design: .monospaced))
-                        TextField("Config key", text: $customConfigKey)
-                            .textFieldStyle(.roundedBorder)
-                            .font(.system(size: 12, design: .monospaced))
-                        HStack {
-                            Text("Template")
-                                .font(.system(size: 13))
-                            Spacer()
-                            Picker("", selection: $customFormat) {
-                                Text("Claude").tag(HookFormat.claude)
-                                Text("Codex/Gemini").tag(HookFormat.nested)
-                                Text("Cursor").tag(HookFormat.flat)
-                                Text("Copilot").tag(HookFormat.copilot)
-                            }
-                            .labelsHidden()
-                            .fixedSize()
-                        }
-                        HStack {
-                            Spacer()
-                            Button("Add Custom CLI") {
-                                let result = ConfigInstaller.addCustomCLI(
-                                    name: customName,
-                                    source: customSource,
-                                    configPath: customConfigPath,
-                                    format: customFormat,
-                                    configKey: customConfigKey
-                                )
-                                statusMessage = result.message
-                                statusIsError = !result.ok
-                                guard result.ok else { return }
-
-                                let normalizedSource = customSource
-                                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                                    .lowercased()
-                                _ = ConfigInstaller.setEnabled(source: normalizedSource, enabled: true)
-                                customName = ""
-                                customSource = ""
-                                customConfigPath = ""
-                                customConfigKey = "hooks"
-                                customFormat = .claude
-                                refreshCLIStatuses()
-                                refreshKey += 1
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.regular)
-                        }
+                    .padding(.top, 8)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "plus.circle")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(Color.accentColor)
+                        Text(l10n.effectiveLanguage.hasPrefix("zh") ? "添加额外配置目录 / 自定义 CLI" : "Extra Config Dirs / Custom CLIs")
+                            .font(.system(size: 13, weight: .medium))
+                            .foregroundStyle(.primary)
                     }
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 11)
             }
 
             FlowSettingsSection(title: l10n["management"]) {
@@ -745,40 +785,53 @@ private struct CLIStatusRow: View {
     }
 
     var body: some View {
+        let isZh = l10n.effectiveLanguage.hasPrefix("zh")
         HStack(spacing: 10) {
-            if let icon = cliIcon(source: source, size: 22) {
+            if let icon = cliIcon(source: source, size: 20) {
                 Image(nsImage: icon)
                     .resizable()
-                    .frame(width: 22, height: 22)
+                    .frame(width: 20, height: 20)
             }
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name)
-                    .font(.system(size: 13.5))
-                if !exists {
-                    Text(l10n["not_detected"])
-                        .font(.system(size: 11))
-                        .foregroundStyle(.tertiary)
-                } else if installed {
-                    HStack(spacing: 3) {
-                        Text(configPath)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(.tertiary)
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: fullPath)])
-                        } label: {
-                            Image(systemName: "arrow.right.circle")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.blue)
-                        }
-                        .buttonStyle(.plain)
+            Text(name)
+                .font(.system(size: 13.5, weight: .regular))
+                .foregroundStyle(exists ? .primary : .secondary)
+                .lineLimit(1)
+            Spacer(minLength: 12)
+            if !exists {
+                Text(l10n["not_detected"])
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(.tertiary)
+            } else if installed && enabled {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: fullPath)])
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.green)
+                        Text(isZh ? "已激活" : "Active")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
                     }
                 }
+                .buttonStyle(.plain)
+                .help(configPath)
+            } else if !installed && enabled {
+                HStack(spacing: 4) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.orange)
+                    Text(isZh ? "未就绪" : "Pending")
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(.orange)
+                }
+                .help(configPath)
             }
-            Spacer(minLength: 12)
             if exists {
                 Toggle("", isOn: $enabled)
                     .labelsHidden()
                     .toggleStyle(.switch)
+                    .controlSize(.regular)
                     .onChange(of: enabled) { _, newValue in
                         ConfigInstaller.setEnabled(source: source, enabled: newValue)
                         onToggle?(newValue)

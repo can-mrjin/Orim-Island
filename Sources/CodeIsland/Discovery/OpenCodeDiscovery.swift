@@ -63,6 +63,20 @@ enum OpenCodeDiscovery {
         )
     }
 
+    /// Identifies the native OpenCode Desktop app binary (excluding `opencode-cli`
+    /// and standalone CLI installs) so discovery cards created from the desktop
+    /// app carry `termBundleId` and route through `opencode://session/<id>`.
+    /// Intentionally leaves `providerSessionId` nil to avoid mismatching
+    /// existing hook-created cards whose `providerSessionId` is unset.
+    static func desktopBundleId(forExecutablePath path: String?, source: String) -> String? {
+        guard source == "opencode",
+              let lower = path?.lowercased(),
+              lower.hasSuffix("/opencode.app/contents/macos/opencode") else {
+            return nil
+        }
+        return TerminalActivator.openCodeAppBundleId
+    }
+
     private static func findActiveOpenCodeStoreSessions(
         pids: [pid_t],
         dbPath: String,
@@ -87,6 +101,10 @@ enum OpenCodeDiscovery {
                 seenSessionIds.insert(session.sessionId)
 
                 let (model, messages) = readRecentFromOpenCodeSession(db: db, sessionId: session.sessionId)
+                let termBundleId = desktopBundleId(
+                    forExecutablePath: ProcessTable.executablePath(for: pid),
+                    source: source
+                )
                 results.append(DiscoveredSession(
                     sessionId: sessionIdPrefix + session.sessionId,
                     cwd: cwd,
@@ -95,7 +113,8 @@ enum OpenCodeDiscovery {
                     pid: pid,
                     modifiedAt: session.modifiedAt,
                     recentMessages: messages,
-                    source: source
+                    source: source,
+                    termBundleId: termBundleId
                 ))
             }
 

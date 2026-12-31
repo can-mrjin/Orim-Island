@@ -35,8 +35,8 @@ class SettingsWindowController {
         let screen = NSScreen.main ?? NSScreen.screens.first
         let screenW = screen?.frame.width ?? 1440
         let screenH = screen?.frame.height ?? 900
-        let winW = max(680, min(820, screenW * 0.58))
-        let winH = max(500, min(680, screenH * 0.72))
+        let winW = max(720, min(820, screenW * 0.56))
+        let winH = max(560, min(700, screenH * 0.74))
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: winW, height: winH),
@@ -44,13 +44,13 @@ class SettingsWindowController {
             backing: .buffered,
             defer: false
         )
-        window.titleVisibility = .visible
-        window.titlebarAppearsTransparent = false
-        window.toolbarStyle = .automatic
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.toolbarStyle = .unified
         window.title = L10n.shared["settings_title"]
         window.isMovableByWindowBackground = true
         window.contentViewController = hostingController
-        window.minSize = NSSize(width: 680, height: 500)
+        window.minSize = NSSize(width: 680, height: 520)
         window.setContentSize(NSSize(width: winW, height: winH))
         window.center()
         window.setFrameAutosaveName("SettingsWindow")

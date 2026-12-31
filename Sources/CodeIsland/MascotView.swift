@@ -29,6 +29,7 @@ struct MascotView: View {
     @AppStorage(SettingsKey.mascotSpeed) private var speedPct = SettingsDefaults.mascotSpeed
     @AppStorage(SettingsKey.antigravitySkin) private var antigravitySkinRaw = SettingsDefaults.antigravitySkin
     @AppStorage(SettingsKey.claudeSkin) private var claudeSkinRaw = SettingsDefaults.claudeSkin
+    @AppStorage(SettingsKey.codexSkin) private var codexSkinRaw = SettingsDefaults.codexSkin
     @ObservedObject private var animationGate = MascotAnimationGate.shared
 
     var body: some View {
@@ -36,7 +37,12 @@ struct MascotView: View {
         Group {
             switch resolved {
             case "codex":
-                DexView(status: status, size: size)
+                let skin = CodexSkin(storedValue: codexSkinRaw)
+                if skin.isSpriteSkin {
+                    CodexSpriteView(skin: skin, status: status, size: size, isCompleted: isCompleted)
+                } else {
+                    DexView(status: status, size: size)
+                }
             case "grok":
                 GrokView(status: status, size: size)
             case "gemini", "google-antigravity":

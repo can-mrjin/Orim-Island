@@ -65,29 +65,29 @@ enum NotchSilhouetteTiming {
         switch kind {
         case .micro:
             return NotchSilhouetteTimingProfile(
-                widthDuration: 0.16 / speed,
-                widthBounce: 0.0,
-                heightDuration: 0.14 / speed,
-                heightBounce: 0.0,
-                sampleDuration: 0.22 / speed
+                widthDuration: 0.20 / speed,
+                widthBounce: 0.10,
+                heightDuration: 0.18 / speed,
+                heightBounce: 0.08,
+                sampleDuration: 0.28 / speed
             )
         case .growing:
-            // Critically damped expand profile (zero overshoot) so the liquid shell
-            // opens cleanly without wobbling or clipping against screen edges.
+            // Fluid Dynamic Island spring with subtle elastic overshoot on expand
+            // (overshoot is safely clamped to panel bounds by AnalyticSpring.clamped).
             return NotchSilhouetteTimingProfile(
-                widthDuration: 0.24 / speed,
-                widthBounce: 0.0,
-                heightDuration: 0.26 / speed,
-                heightBounce: 0.0,
-                sampleDuration: 0.32 / speed
+                widthDuration: 0.32 / speed,
+                widthBounce: 0.16,
+                heightDuration: 0.36 / speed,
+                heightBounce: 0.14,
+                sampleDuration: 0.48 / speed
             )
         case .shrinking:
             return NotchSilhouetteTimingProfile(
-                widthDuration: 0.25 / speed,
+                widthDuration: 0.26 / speed,
                 widthBounce: 0.0,
-                heightDuration: 0.20 / speed,
+                heightDuration: 0.24 / speed,
                 heightBounce: 0.0,
-                sampleDuration: baseCollapseSampleDuration / speed
+                sampleDuration: 0.34 / speed
             )
         }
     }

@@ -375,6 +375,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         case .jumpToTerminal:
             if let id = appState.activeSessionId, let session = appState.sessions[id] {
+                appState.markSessionRead(id)
                 TerminalActivator.activate(session: session, sessionId: id)
             }
         }

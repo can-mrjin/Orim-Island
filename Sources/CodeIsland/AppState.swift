@@ -204,6 +204,11 @@ final class AppState {
     /// app-server delivered `thread/closed`.
     @ObservationIgnored
     var closedCodexAppThreads: [String: Date] = [:]
+    /// Metadata for non-silenced empty idle draft threads announced by
+    /// `thread/started` before the user sends a prompt. Only drafts stored
+    /// here may be promoted to cards by `thread/status/changed`.
+    @ObservationIgnored
+    var pendingCodexDraftThreads: [String: (cwd: String?, path: String?)] = [:]
     /// Grok sessions retired because their pager process started another
     /// session (#318), mapped to that process. While it lives, discovery and
     /// trailing passive hooks must not resurrect the card; a new prompt or
@@ -626,6 +631,25 @@ final class AppState {
     /// next tool call — the card must not read idle while it does.
     nonisolated static let daemonTurnSettleTimeout: TimeInterval = 120
 
+    /// Fallback settle timeout for unmonitored native desktop app cards
+    /// (e.g. OpenCode Desktop without a tracked CLI PID) when a `Stop` hook
+    /// is missed.
+    nonisolated static let unmonitoredNativeAppSettleTimeout: TimeInterval = 120
+
+    nonisolated static func shouldSettleUnmonitoredNativeAppSession(
+        _ session: SessionSnapshot,
+        isWatchedByProcessMonitor: Bool,
+        elapsed: TimeInterval
+    ) -> Bool {
+        guard !isWatchedByProcessMonitor,
+              session.isNativeAppMode,
+              session.source != "google-antigravity",
+              session.status == .processing || session.status == .running else {
+            return false
+        }
+        return elapsed > unmonitoredNativeAppSettleTimeout
+    }
+
     /// Minutes an idle card with no process to outlive waits before it goes.
     nonisolated static let defaultStaleIdleMinutes = 10
 
@@ -735,7 +759,12 @@ final class AppState {
             let threshold: TimeInterval
             switch session.status {
             case .waitingApproval, .waitingQuestion: threshold = 300
-            default: threshold = session.currentTool != nil ? 180 : 300
+            default:
+                if session.source == "google-antigravity" && session.currentTool == "BackgroundTask" {
+                    threshold = 3600
+                } else {
+                    threshold = session.currentTool != nil ? 180 : 300
+                }
             }
             if elapsed > threshold {
                 sessions[key]?.status = .idle
@@ -757,6 +786,18 @@ final class AppState {
         // 30s cutoff prematurely flipped active Antigravity / Claude Desktop turns to idle.
         let nativeAppThinkingTimeout: TimeInterval = 300
         let codexTerminalTurnSettleTime: TimeInterval = 3
+        for (key, session) in sessions
+            where Self.shouldSettleUnmonitoredNativeAppSession(
+                session,
+                isWatchedByProcessMonitor: processMonitor.isWatching(key),
+                elapsed: -session.lastActivity.timeIntervalSinceNow
+            ) {
+            sessions[key]?.status = .idle
+            sessions[key]?.currentTool = nil
+            sessions[key]?.toolDescription = nil
+            sessions[key]?.liveCodexOutput = nil
+            bypassStore.finishCompaction(sessionId: key)
+        }
         for (key, session) in sessions
             where session.status == .processing
             && session.currentTool == nil
@@ -2180,6 +2221,13 @@ final class AppState {
             } else {
                 subject.isChild = true
             }
+        } else if reduction.facts.endedTurn,
+                  sessions[notifySessionId]?.hasActiveSubagents == true,
+                  SettingsManager.shared.childAgentNotificationTiming != .everyCompletion {
+            // Root/coordinator paused while child subagents are still active —
+            // suppress premature completion chime, card, and unread badge until
+            // all subagents finish and the root turn completes.
+            subject.isChild = true
         }
         let attention = decideAttention(.hookEvent(reduction.facts), sessionId: notifySessionId, subject: subject)
         if let currentStatus = sessions[notifySessionId]?.status {
