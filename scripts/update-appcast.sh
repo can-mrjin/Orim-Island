@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Usage: ./scripts/update-appcast.sh [--channel beta] [--ed-key-file <path|->] <version> <dmg-path>
+# Usage: ./scripts/update-appcast.sh [--channel beta] [--ed-key-file <path|->] [--notes-file <path>] <version> <dmg-path>
 # Example: ./scripts/update-appcast.sh 1.0.2 .build/Orim-Island.dmg
 # Example: ./scripts/update-appcast.sh 1.0.3-beta.1 .build/Orim-Island.dmg
 # Example: SPARKLE_ED_PRIVATE_KEY=... ./scripts/update-appcast.sh 1.0.2 .build/Orim-Island.dmg
@@ -23,6 +23,7 @@ set -euo pipefail
 
 CHANNEL=""
 ED_KEY_FILE=""
+NOTES_FILE=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --channel)
@@ -31,6 +32,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         --ed-key-file)
             ED_KEY_FILE="${2:-}"
+            shift 2
+            ;;
+        --notes-file)
+            NOTES_FILE="${2:-}"
             shift 2
             ;;
         *)
@@ -98,13 +103,72 @@ if [[ -n "$CHANNEL" ]]; then
       <sparkle:channel>${CHANNEL}</sparkle:channel>"
 fi
 
+DESCRIPTION_XML=""
+if [[ -n "$NOTES_FILE" && -s "$NOTES_FILE" ]]; then
+    DESCRIPTION_HTML="$(python3 - "$NOTES_FILE" <<'PY'
+import html
+import re
+import sys
+
+def format_inline(text: str) -> str:
+    escaped = html.escape(text, quote=False)
+    escaped = re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", escaped)
+    escaped = re.sub(r"`([^`]+)`", r"<code>\1</code>", escaped)
+    return escaped
+
+out = []
+in_list = False
+with open(sys.argv[1], "r", encoding="utf-8", errors="replace") as f:
+    for raw in f:
+        line = raw.strip()
+        if not line:
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            continue
+        if line.startswith("### "):
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            out.append(f"<h3>{format_inline(line[4:])}</h3>")
+        elif line.startswith("## "):
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            out.append(f"<h2>{format_inline(line[3:])}</h2>")
+        elif line.startswith("- ") or line.startswith("* "):
+            if not in_list:
+                out.append("<ul>")
+                in_list = True
+            out.append(f"<li>{format_inline(line[2:])}</li>")
+        else:
+            if in_list:
+                out.append("</ul>")
+                in_list = False
+            out.append(f"<p>{format_inline(line)}</p>")
+
+if in_list:
+    out.append("</ul>")
+
+# Never break the enclosing CDATA section.
+print("\n".join(out).replace("]]>", "]]]]><![CDATA[>"))
+PY
+)"
+    if [[ -n "$DESCRIPTION_HTML" ]]; then
+        DESCRIPTION_XML="
+      <description><![CDATA[
+${DESCRIPTION_HTML}
+      ]]></description>"
+    fi
+fi
+
 NEW_ITEM="    <item>
       <title>Version ${VERSION}</title>
       <link>https://github.com/can-mrjin/Orim-Island/releases/tag/v${VERSION}</link>
       <sparkle:version>${VERSION}</sparkle:version>
       <sparkle:shortVersionString>${VERSION}</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>${MIN_OS}</sparkle:minimumSystemVersion>${CHANNEL_XML}
-      <pubDate>${PUB_DATE}</pubDate>
+      <pubDate>${PUB_DATE}</pubDate>${DESCRIPTION_XML}
       <enclosure
         url=\"${DOWNLOAD_URL}\"
         sparkle:edSignature=\"${ED_SIG}\"
