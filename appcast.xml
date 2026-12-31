@@ -14,6 +14,25 @@
       <sparkle:shortVersionString>1.1.0</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
       <pubDate>Thu, 31 Dec 2026 19:51:13 +0000</pubDate>
+      <description><![CDATA[
+<h2>Orim Island v1.1.0</h2>
+<h3>新功能 / Features</h3>
+<ul>
+<li><strong>设置窗口全面焕新</strong>：采用透明一体化标题栏、磨砂悬浮侧边栏、悬浮渐变页头、无边框选择器与滑块重置按钮；优化「Hooks」「通用」「外观」与「关于」页面布局，精简侧边栏移除冗余入口，新增「简洁 / 标准」可视化卡片切换。</li>
+<li><strong>弹性展开动画与面板细节优化</strong>：升级刘海面板展开弹性弹簧动画，优化顶部控制栏与边界细节；简洁模式支持左对齐、发丝分隔线、Markdown 符号清理、摘要去重与悬停显示 Git 分支。</li>
+<li><strong>空闲会话智能折叠</strong>：默认保留活跃、未读、置顶及最多 3 条已读空闲根会话，其余折叠为「展开其余 N 条空闲会话」胶囊按钮，避免列表过长。</li>
+<li><strong>Petdex Codex 皮肤</strong>：新增 <code>cloud</code>、<code>boba</code>、<code>silver-kitten</code>（银虎斑桌猫，5 状态独立素材）、<code>zodiac-sheep</code> 皮肤。</li>
+</ul>
+<h3>修复 / Fixes</h3>
+<ul>
+<li><strong>OpenCode Desktop 深链直达与状态收敛</strong>：支持 <code>opencode://session/&lt;id&gt;</code> 深链跳转到指定会话；为 discovery 卡片补齐 bundle 标记，增加异步回退的 <code>activationGeneration</code> 防串扰守卫；增加 <code>session.idle</code> hook 与 120s 未监控原生应用自动收敛机制。</li>
+<li><strong>Antigravity 跳转与提示音加固</strong>：按需启用 Chromium AX bridge，修复跨 Space 激活与窗口就绪重试；优化搜索对话框/标题前缀匹配与过滤分数阈值（避免误点会话）；抑制 <code>@coordinator</code> 子任务与 <code>continuationActive</code> 期间的过早完成提示音。</li>
+<li><strong>Codex 会话准确性</strong>：识别 <code>Codex (Aperitif).app</code> 框架内 helper 宿主避免重复建卡；跳过空白草稿线程并保护 tombstone / 静默规则不被绕过。</li>
+<li><strong>已读状态同步</strong>：点击会话卡片或切回对应前台应用时自动清除未读与完成态标记。</li>
+<li><strong>UI 修复</strong>：修复设置页下拉选择器被 <code>.fixedSize()</code> 压缩宽度的问题。</li>
+</ul>
+<p><strong>Full Changelog</strong>: https://github.com/can-mrjin/Orim-Island/compare/v1.0.3...v1.1.0</p>
+      ]]></description>
       <enclosure
         url="https://github.com/can-mrjin/Orim-Island/releases/download/v1.1.0/Orim-Island.dmg"
         sparkle:edSignature="7AkeQXVIhbLiDL+XFrwf75TkezseXLeEp/HuNlK0r9KA5+AZ0Y/p5QGj/tvPYEc/QkZ4uj5WIceaB5YFZ5QWDQ=="
