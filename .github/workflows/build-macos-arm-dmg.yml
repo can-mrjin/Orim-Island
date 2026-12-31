@@ -29,6 +29,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Resolve version
         shell: bash
@@ -171,23 +173,42 @@ jobs:
           path: .build/Orim-Island.dmg
           if-no-files-found: error
 
+      - name: Generate release notes
+        if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        shell: bash
+        run: |
+          NOTES_PATH="$RUNNER_TEMP/release-notes.md"
+          if [ -x scripts/generate-release-notes.sh ]; then
+            ./scripts/generate-release-notes.sh "$VERSION" > "$NOTES_PATH"
+          else
+            printf '## Orim Island v%s\n' "$VERSION" > "$NOTES_PATH"
+          fi
+          echo "RELEASE_NOTES_PATH=$NOTES_PATH" >> "$GITHUB_ENV"
+          echo "=== Release Notes ==="
+          cat "$NOTES_PATH"
+
       - name: Publish GitHub Release
         if: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
         env:
           GH_TOKEN: ${{ github.token }}
           GITHUB_REF_NAME: ${{ github.ref_name }}
         run: |
+          NOTES_PATH="${RELEASE_NOTES_PATH:-$RUNNER_TEMP/release-notes.md}"
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" .build/Orim-Island.dmg --clobber
+            EXISTING_BODY="$(gh release view "$GITHUB_REF_NAME" --json body --jq '.body // ""')"
+            if [ -z "$EXISTING_BODY" ] || printf '%s' "$EXISTING_BODY" | /usr/bin/grep -qE '^\*\*Full Changelog\*\*:'; then
+              gh release edit "$GITHUB_REF_NAME" --notes-file "$NOTES_PATH"
+            fi
           elif [[ "$GITHUB_REF_NAME" == *-beta.* ]]; then
             gh release create "$GITHUB_REF_NAME" .build/Orim-Island.dmg \
               --prerelease \
               --title "Orim Island ${GITHUB_REF_NAME}" \
-              --generate-notes
+              --notes-file "$NOTES_PATH"
           else
             gh release create "$GITHUB_REF_NAME" .build/Orim-Island.dmg \
               --title "Orim Island ${GITHUB_REF_NAME}" \
-              --generate-notes
+              --notes-file "$NOTES_PATH"
           fi
 
       - name: Update Sparkle appcast.xml
@@ -227,12 +248,16 @@ jobs:
 
           # Point update-appcast.sh at the repo root while signing the preserved DMG.
           # Copy script back into scripts/ temporarily only if needed; here reuse repo copy if identical.
-          if [ -f scripts/update-appcast.sh ] && /usr/bin/grep -q "SPARKLE_ED_PRIVATE_KEY" scripts/update-appcast.sh; then
-            ./scripts/update-appcast.sh "$VERSION" "$TMP_DMG"
+          NOTES_ARGS=()
+          if [ -n "${RELEASE_NOTES_PATH:-}" ] && [ -s "$RELEASE_NOTES_PATH" ]; then
+            NOTES_ARGS=(--notes-file "$RELEASE_NOTES_PATH")
+          fi
+          if [ -f scripts/update-appcast.sh ] && /usr/bin/grep -q -- "--notes-file" scripts/update-appcast.sh; then
+            ./scripts/update-appcast.sh "${NOTES_ARGS[@]}" "$VERSION" "$TMP_DMG"
           else
             cp "$TMP_SCRIPT" scripts/update-appcast.sh
             chmod +x scripts/update-appcast.sh
-            ./scripts/update-appcast.sh "$VERSION" "$TMP_DMG"
+            ./scripts/update-appcast.sh "${NOTES_ARGS[@]}" "$VERSION" "$TMP_DMG"
             git checkout -- scripts/update-appcast.sh
           fi
 
@@ -267,6 +292,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup .NET 8
         uses: actions/setup-dotnet@v4
