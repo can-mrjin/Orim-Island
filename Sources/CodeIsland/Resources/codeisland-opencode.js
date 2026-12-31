@@ -298,6 +298,13 @@ export function createV2Mapper(base) {
         }
         return null;
       }
+      case "session.idle": {
+        if (!id) return null;
+        const s = session(id);
+        const extra = { hook_event_name: "Stop", cwd: cwdFor(id), last_assistant_message: s.lastAssistantText || undefined };
+        if (s.pendingTitle) { extra.session_title = s.pendingTitle; s.pendingTitle = null; }
+        return base(sid(id), extra);
+      }
       case "session.text.ended":
         if (id && d.text) session(id).lastAssistantText = d.text;
         return null;
@@ -759,6 +766,15 @@ export default {
           if (s.pendingTitle) { extra.session_title = s.pendingTitle; s.pendingTitle = null; }
           return base(sid, extra);
         }
+      }
+      if (t === "session.idle" && p.sessionID) {
+        const sid = islandSessionId(p.sessionID);
+        const s = getSession(p.sessionID);
+        const cwd = cwdFor(p.sessionID);
+        const extra = { hook_event_name: "Stop", cwd,
+          last_assistant_message: s.lastAssistantText || undefined };
+        if (s.pendingTitle) { extra.session_title = s.pendingTitle; s.pendingTitle = null; }
+        return base(sid, extra);
       }
       if (t === "message.updated" && p.info?.id && p.info?.sessionID) {
         msgRoles.set(p.info.id, { role: p.info.role, sessionID: p.info.sessionID });

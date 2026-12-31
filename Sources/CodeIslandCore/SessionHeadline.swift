@@ -85,11 +85,64 @@ public enum SessionTextSanitizer {
               !isInternalPlaceholder(raw) else {
             return nil
         }
-        let collapsed = raw
+        var s = raw
+        // Strip leading `@[Quote]` / `@[...]` attachment tags
+        while s.hasPrefix("@[") {
+            if let closeIdx = s.firstIndex(of: "]") {
+                s = String(s[s.index(after: closeIdx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            } else {
+                break
+            }
+        }
+        // Strip markdown table alignment lines (e.g. |---|---:|) and convert pipes to spaces
+        let cleanedLines = s.components(separatedBy: .newlines).compactMap { line -> String? in
+            var l = line.trimmingCharacters(in: .whitespaces)
+            guard !l.isEmpty else { return nil }
+            while l.hasPrefix(">") || l.hasPrefix("#") {
+                l.removeFirst()
+                l = l.trimmingCharacters(in: .whitespaces)
+            }
+            guard !l.isEmpty else { return nil }
+            // Drop pure table separator rows like |---|---| or ---|---
+            let nonTableChars = l.replacingOccurrences(of: "|", with: "")
+                .replacingOccurrences(of: "-", with: "")
+                .replacingOccurrences(of: ":", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            if nonTableChars.isEmpty { return nil }
+            if l.contains("|") {
+                l = l.replacingOccurrences(of: "|", with: " ")
+            }
+            return l
+        }
+        var joined = cleanedLines.joined(separator: " ")
+        for marker in ["**", "__", "`"] {
+            joined = joined.replacingOccurrences(of: marker, with: "")
+        }
+        let collapsed = joined
             .components(separatedBy: .whitespacesAndNewlines)
             .filter { !$0.isEmpty }
             .joined(separator: " ")
         return collapsed.isEmpty ? nil : collapsed
+    }
+
+    /// Returns cleaned preview text unless it duplicates the displayed title.
+    public static func deduplicatedPreview(_ preview: String?, againstTitle title: String?) -> String? {
+        guard let cleaned = cleanedPreviewText(preview) else { return nil }
+        guard let titleRaw = title?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !titleRaw.isEmpty else {
+            return cleaned
+        }
+        let normPreview = cleaned.lowercased()
+        var normTitle = titleRaw.lowercased()
+        if normTitle.hasSuffix("…") {
+            normTitle = String(normTitle.dropLast()).trimmingCharacters(in: .whitespacesAndNewlines)
+        } else if normTitle.hasSuffix("...") {
+            normTitle = String(normTitle.dropLast(3)).trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if !normTitle.isEmpty && (normPreview == normTitle || (normTitle.count >= 8 && normPreview.hasPrefix(normTitle))) {
+            return nil
+        }
+        return cleaned
     }
 
     /// Derives a concise headline fallback from the user's prompt when the

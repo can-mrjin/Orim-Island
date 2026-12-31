@@ -245,4 +245,50 @@ final class OpenCodeDesktopJumpTests: XCTestCase {
         )
         XCTAssertEqual(calls, 1)
     }
+
+    func testUnmonitoredOpenCodeDesktopSessionSettlesAfterTimeout() {
+        var processing = desktopSession()
+        processing.status = .processing
+        XCTAssertTrue(
+            AppState.shouldSettleUnmonitoredNativeAppSession(
+                processing, isWatchedByProcessMonitor: false, elapsed: 121
+            )
+        )
+        XCTAssertFalse(
+            AppState.shouldSettleUnmonitoredNativeAppSession(
+                processing, isWatchedByProcessMonitor: false, elapsed: 120
+            )
+        )
+        XCTAssertFalse(
+            AppState.shouldSettleUnmonitoredNativeAppSession(
+                processing, isWatchedByProcessMonitor: true, elapsed: 300
+            )
+        )
+
+        var running = desktopSession()
+        running.status = .running
+        XCTAssertTrue(
+            AppState.shouldSettleUnmonitoredNativeAppSession(
+                running, isWatchedByProcessMonitor: false, elapsed: 125
+            )
+        )
+
+        var antigravity = SessionSnapshot()
+        antigravity.source = "google-antigravity"
+        antigravity.termBundleId = "com.google.antigravity"
+        antigravity.status = .processing
+        XCTAssertFalse(
+            AppState.shouldSettleUnmonitoredNativeAppSession(
+                antigravity, isWatchedByProcessMonitor: false, elapsed: 300
+            )
+        )
+
+        var idle = desktopSession()
+        idle.status = .idle
+        XCTAssertFalse(
+            AppState.shouldSettleUnmonitoredNativeAppSession(
+                idle, isWatchedByProcessMonitor: false, elapsed: 300
+            )
+        )
+    }
 }

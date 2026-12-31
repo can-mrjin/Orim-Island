@@ -1142,6 +1142,9 @@ private struct CompactLeftWing: View {
                     if !isMinimalStyle {
                         ExpandedHeaderFilterStrip(appState: appState)
                             .padding(.leading, 4)
+                    } else {
+                        ExpandedMinimalHeaderSummary(appState: appState)
+                            .padding(.leading, 8)
                     }
                 } else if !isMinimalStyle {
                     AppLogoView(size: 22, showBackground: false)
@@ -1185,6 +1188,30 @@ private struct CompactLeftWing: View {
         case .idle:
             return .white.opacity(0.35)
         }
+    }
+}
+
+/// Concise left-side status summary for the expanded minimal header (`2 运行中 · 1 未读`).
+private struct ExpandedMinimalHeaderSummary: View {
+    var appState: AppState
+    @ObservedObject private var l10n = L10n.shared
+
+    var body: some View {
+        let isZh = l10n.effectiveLanguage.hasPrefix("zh")
+        let active = appState.hubActiveSessionCount
+        let unread = appState.unreadSessionCount
+        var parts: [String] = []
+        if active > 0 {
+            parts.append(isZh ? "\(active) 运行中" : "\(active) active")
+        }
+        if unread > 0 {
+            parts.append(isZh ? "\(unread) 未读" : "\(unread) unread")
+        }
+        let text = parts.isEmpty ? "Orim Island" : parts.joined(separator: " · ")
+        return Text(text)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.white.opacity(parts.isEmpty ? 0.42 : 0.68))
+            .lineLimit(1)
     }
 }
 
@@ -4122,6 +4149,44 @@ enum SessionListMetrics {
         case .compact, .minimal: return overflowsBudget
         }
     }
+
+    static func foldExcessIdleRows(
+        _ groupedRows: [(header: String, source: String?, rows: [SessionForkRow])],
+        maxReadIdle: Int = 3,
+        isPriority: (String) -> Bool
+    ) -> (visible: [(header: String, source: String?, rows: [SessionForkRow])], hiddenCount: Int) {
+        var keptIdleCount = 0
+        var hiddenCount = 0
+        var visibleGroups: [(header: String, source: String?, rows: [SessionForkRow])] = []
+
+        for group in groupedRows {
+            var visibleRows: [SessionForkRow] = []
+            var lastRootKept = true
+            for row in group.rows {
+                if row.depth > 0 {
+                    if lastRootKept {
+                        visibleRows.append(row)
+                    }
+                    continue
+                }
+                if isPriority(row.id) {
+                    visibleRows.append(row)
+                    lastRootKept = true
+                } else if keptIdleCount < maxReadIdle {
+                    keptIdleCount += 1
+                    visibleRows.append(row)
+                    lastRootKept = true
+                } else {
+                    hiddenCount += 1
+                    lastRootKept = false
+                }
+            }
+            if !visibleRows.isEmpty {
+                visibleGroups.append((group.header, group.source, visibleRows))
+            }
+        }
+        return (visibleGroups, hiddenCount)
+    }
 }
 
 private struct SessionListView: View {
@@ -4155,6 +4220,7 @@ private struct SessionListView: View {
     @FocusState private var inlineSearchFocused: Bool
     @ObservedObject private var l10n = L10n.shared
     @State private var collapsedForkParentIds: Set<String> = []
+    @State private var showAllIdleSessions = false
 
     private var density: SessionListDensity {
         // The completion card is one full card whatever the setting.
@@ -4255,7 +4321,20 @@ private struct SessionListView: View {
         let groupedRows: [(header: String, source: String?, rows: [SessionForkRow])] = groups.map {
             ($0.header, $0.source, forkTreeRows(for: $0.ids))
         }
-        let totalSessionCount = groupedRows.reduce(0) { $0 + $1.rows.count }
+        let canFoldIdle = onlySessionId == nil && appState.hubSearchQuery.isEmpty && appState.hubFilter == .all
+        let folded = SessionListMetrics.foldExcessIdleRows(
+            groupedRows,
+            maxReadIdle: 3,
+            isPriority: { id in
+                appState.sessions[id]?.effectiveDisplayStatus != .idle
+                    || appState.isSessionUnread(id)
+                    || appState.isSessionPinned(id)
+            }
+        )
+        let displayedGroupedRows = (canFoldIdle && !showAllIdleSessions) ? folded.visible : groupedRows
+        let hiddenIdleCount = (canFoldIdle && !showAllIdleSessions) ? folded.hiddenCount : 0
+        let foldableIdleCount = canFoldIdle ? folded.hiddenCount : 0
+        let totalSessionCount = displayedGroupedRows.reduce(0) { $0 + $1.rows.count }
         let density = self.density
         let scrollMaxHeight = SessionListMetrics.adaptiveScrollMaxHeight(
             sessionCount: totalSessionCount,
@@ -4291,11 +4370,11 @@ private struct SessionListView: View {
         let markedForRemoval = onlySessionId == nil
             ? appState.pendingIdleSessionRemoval?.sessionIDs ?? []
             : []
-        let flatVisibleIds = groupedRows.flatMap { $0.rows.map(\.id) }
+        let flatVisibleIds = displayedGroupedRows.flatMap { $0.rows.map(\.id) }
         let shortcutMap: [String: Int] = Dictionary(
             uniqueKeysWithValues: flatVisibleIds.prefix(9).enumerated().map { ($0.element, $0.offset + 1) }
         )
-        let content = VStack(spacing: density == .compact ? CompactSessionRowMetrics.spacing : 6) {
+        let content = VStack(spacing: density == .compact ? CompactSessionRowMetrics.spacing : (density == .minimal ? 2 : 6)) {
             if onlySessionId == nil && (appState.hubSearchExpanded || !appState.hubSearchQuery.isEmpty) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass")
@@ -4338,7 +4417,7 @@ private struct SessionListView: View {
                 .onAppear { inlineSearchFocused = true }
             }
 
-            ForEach(groupedRows, id: \.header) { group in
+            ForEach(displayedGroupedRows, id: \.header) { group in
                 if !group.header.isEmpty {
                     HStack(spacing: 6) {
                         if let src = group.source, let icon = cliIcon(source: src) {
@@ -4356,7 +4435,7 @@ private struct SessionListView: View {
                     .padding(.bottom, 2)
                 }
 
-                ForEach(group.rows) { row in
+                ForEach(Array(group.rows.enumerated()), id: \.element.id) { rowIndex, row in
                     if let session = appState.sessions[row.id] {
                         let sessionId = row.id
                         let marked = markedForRemoval.contains(sessionId)
@@ -4399,6 +4478,14 @@ private struct SessionListView: View {
                         } else {
                             card
                         }
+
+                        if density == .minimal && rowIndex < group.rows.count - 1 {
+                            Rectangle()
+                                .fill(Color.white.opacity(0.055))
+                                .frame(height: 0.5)
+                                .padding(.leading, 56)
+                                .padding(.trailing, 18)
+                        }
                     }
                 }
             }
@@ -4430,6 +4517,31 @@ private struct SessionListView: View {
                         appState.cancelCompletionQueue()
                     }
                 }
+            }
+
+            if canFoldIdle && (hiddenIdleCount > 0 || (showAllIdleSessions && foldableIdleCount > 0)) {
+                let isZh = l10n.effectiveLanguage.hasPrefix("zh")
+                Button {
+                    withAnimation(reduceMotion ? nil : NotchAnimation.micro) {
+                        showAllIdleSessions.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: showAllIdleSessions ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9.5, weight: .semibold))
+                        Text(showAllIdleSessions
+                             ? (isZh ? "收起空闲会话" : "Show fewer")
+                             : (isZh ? "展开其余 \(hiddenIdleCount) 条空闲会话" : "Show \(hiddenIdleCount) more idle"))
+                            .font(.system(size: 11, weight: .medium))
+                    }
+                    .foregroundStyle(.white.opacity(0.62))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 5)
+                    .background(Capsule().fill(Color.white.opacity(0.06)))
+                    .overlay(Capsule().strokeBorder(Color.white.opacity(0.10), lineWidth: 0.5))
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
             }
         }
         .padding(.vertical, 4)
@@ -4509,6 +4621,9 @@ private struct SessionListView: View {
                         }
                     }
             }
+        }
+        .onDisappear {
+            showAllIdleSessions = false
         }
     }
 }
@@ -5249,11 +5364,49 @@ private struct SessionIdentityLine: View {
     let sessionColor: Color
     let dividerColor: Color
     var allowsPromptFallback: Bool = true
+    var isHovered: Bool = false
+    var minimalHierarchy: Bool = false
     @AppStorage(SettingsKey.showGitBranch) private var showGitBranch = SettingsDefaults.showGitBranch
     @AppStorage(SettingsKey.showProjectName) private var showProjectName = SettingsDefaults.showProjectName
 
     var body: some View {
-        line
+        if minimalHierarchy {
+            minimalLine
+        } else {
+            line
+        }
+    }
+
+    /// Minimal list hierarchy: session title leads in semibold; git branch appears only on hover.
+    private var minimalLine: some View {
+        let headline = session.headline(showProjectName: showProjectName)
+        let promptFallback = (headline.trailingSessionLabel == nil && headline.kind == .project && allowsPromptFallback)
+            ? SessionTextSanitizer.fallbackPromptHeadline(session.lastUserPrompt)
+            : nil
+        let primaryText = headline.trailingSessionLabel ?? promptFallback ?? headline.text
+        return HStack(spacing: 5) {
+            Text(primaryText)
+                .font(.system(size: projectFontSize, weight: .semibold))
+                .foregroundStyle(projectColor)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(2)
+
+            if showGitBranch, isHovered, let branch = session.gitBranch {
+                let label = session.gitIsWorktree ? "\(branch) ⧉" : branch
+                HStack(spacing: 2) {
+                    Image(systemName: "arrow.triangle.branch")
+                        .font(.system(size: max(sessionFontSize - 1, 8.5), weight: .medium))
+                    Text(label)
+                        .font(.system(size: sessionFontSize, weight: .regular))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .help(label)
+                .foregroundStyle(sessionColor.opacity(0.68))
+                .layoutPriority(1)
+            }
+        }
     }
 
     private var line: some View {
@@ -5798,26 +5951,41 @@ private struct SessionCard: View {
         let needsAttention = (session.status == .waitingApproval && approvalQueueIndex != nil)
             || showsExternalCursorQuestion
             || showsQuestionWaitingRow
-        let promptPreview = SessionTextSanitizer.cleanedPreviewText(session.lastUserPrompt)
-        return VStack(alignment: .leading, spacing: 3.5) {
+        let headline = session.headline(showProjectName: showProjectName)
+        let promptFallback = (headline.trailingSessionLabel == nil && headline.kind == .project)
+            ? SessionTextSanitizer.fallbackPromptHeadline(session.lastUserPrompt)
+            : nil
+        let displayedTitle = headline.trailingSessionLabel ?? promptFallback ?? headline.text
+        let dedupedPreview = SessionTextSanitizer.deduplicatedPreview(
+            session.lastUserPrompt,
+            againstTitle: displayedTitle
+        )
+        let projectSubtitle: String? = (headline.kind == .project && displayedTitle != headline.text)
+            ? headline.text
+            : nil
+        let secondaryParts = [projectSubtitle, dedupedPreview].compactMap { $0 }.filter { !$0.isEmpty }
+        let secondaryText = secondaryParts.isEmpty ? nil : secondaryParts.joined(separator: " · ")
+
+        return VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .center, spacing: 7) {
-                if showStatusDot {
-                    Circle()
-                        .fill(dotColor)
-                        .frame(width: 6.5, height: 6.5)
-                        .shadow(color: dotColor.opacity(0.65), radius: 2.5)
-                }
+                Circle()
+                    .fill(dotColor)
+                    .frame(width: 7, height: 7)
+                    .shadow(color: dotColor.opacity(0.65), radius: 2.5)
+                    .opacity(showStatusDot ? 1 : 0)
                 let isDone = isCompletion || appState.isSessionUnread(sessionId)
-                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 26, animate: session.effectiveDisplayStatus != .idle || isDone, toolName: session.currentTool, isCompleted: isDone)
-                    .frame(width: 28)
+                MascotView(source: session.mascotSource, status: session.effectiveDisplayStatus, size: 24, animate: session.effectiveDisplayStatus != .idle || isDone, toolName: session.currentTool, isCompleted: isDone)
+                    .frame(width: 24, height: 24)
                 SessionIdentityLine(
                     session: session,
                     sessionId: sessionId,
-                    projectFontSize: fontSize + 1.5,
+                    projectFontSize: fontSize + 1.0,
                     projectColor: .white.opacity(0.94),
-                    sessionFontSize: fontSize,
-                    sessionColor: .white.opacity(0.60),
-                    dividerColor: .white.opacity(0.28)
+                    sessionFontSize: fontSize - 0.5,
+                    sessionColor: .white.opacity(0.56),
+                    dividerColor: .white.opacity(0.28),
+                    isHovered: hovering,
+                    minimalHierarchy: true
                 )
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -5847,13 +6015,13 @@ private struct SessionCard: View {
                 .layoutPriority(2)
             }
             .frame(height: max(SessionCardHoverActionsView.fixedHeight, ceil(fontSize + 6)))
-            if let promptPreview {
-                Text(promptPreview)
+            if let secondaryText {
+                Text(secondaryText)
                     .font(.system(size: max(10.0, fontSize - 0.5), weight: .regular))
-                    .foregroundStyle(.white.opacity(isUnread ? 0.68 : 0.52))
+                    .foregroundStyle(.white.opacity(isUnread ? 0.66 : 0.48))
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .padding(.leading, showStatusDot ? 48.5 : 35)
+                    .padding(.leading, 38)
                     .padding(.trailing, 4)
             }
             if needsAttention {
@@ -6073,14 +6241,13 @@ private struct SessionCard: View {
             : cardStatus.color
         let showStatusDot = shouldShowStatusDot(isUnread: isUnread)
         return HStack(alignment: .center, spacing: 6) {
-            if showStatusDot {
-                Circle()
-                    .fill(dotColor)
-                    .frame(width: 7, height: 7)
-                    .shadow(color: dotColor.opacity(0.75), radius: 3)
-                    .accessibilityLabel(cardStatus.label)
-                    .layoutPriority(3)
-            }
+            Circle()
+                .fill(dotColor)
+                .frame(width: 7, height: 7)
+                .shadow(color: dotColor.opacity(0.75), radius: 3)
+                .opacity(showStatusDot ? 1 : 0)
+                .accessibilityLabel(cardStatus.label)
+                .layoutPriority(3)
 
             SessionIdentityLine(
                 session: session,
@@ -6090,7 +6257,8 @@ private struct SessionCard: View {
                 sessionFontSize: fontSize + 0.5,
                 sessionColor: .white.opacity(0.68),
                 dividerColor: .white.opacity(0.32),
-                allowsPromptFallback: allowsPromptFallback
+                allowsPromptFallback: allowsPromptFallback,
+                isHovered: hovering
             )
             // The line itself fills the gap up to the tags: a Spacer here took
             // a share of the row and truncated a short name beside blank space.
@@ -6517,13 +6685,17 @@ private struct SessionCard: View {
     private func cardBackground(cornerRadius: CGFloat, tint: Color? = nil) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius + 2, style: .continuous)
         let isUnread = appState.isSessionUnread(sessionId)
+        let isActiveRow = cardStatus == .working || cardStatus == .thinking || cardStatus == .needsYou || cardStatus == .error
+        let isEmphasizedMinimal = hovering || isUnread || isActiveRow || isKeyboardSelected || markedForRemoval
         let accentColor = PanelAccentTheme(storedValue: panelAccentThemeRaw).color
         return ZStack(alignment: .leading) {
-            if isGlassSurface {
-                shape.fill(Color.black.opacity(hovering ? 0.28 : 0.18))
-                shape.fill(hovering ? Color.white.opacity(0.10) : Color.white.opacity(0.045))
+            if isMinimalRow && !isEmphasizedMinimal {
+                Color.clear
+            } else if isGlassSurface {
+                shape.fill(Color.black.opacity(hovering ? 0.24 : 0.14))
+                shape.fill(hovering ? Color.white.opacity(0.09) : Color.white.opacity(0.04))
             } else {
-                shape.fill(hovering ? Color.white.opacity(0.075) : Color.white.opacity(0.028))
+                shape.fill(hovering ? Color.white.opacity(0.075) : Color.white.opacity(0.035))
             }
             if isKeyboardSelected && !markedForRemoval {
                 shape.fill(accentColor.opacity(0.14))
@@ -6541,11 +6713,13 @@ private struct SessionCard: View {
                 shape.strokeBorder(accentColor.opacity(0.92), lineWidth: 1.5)
             } else if isUnread {
                 shape.strokeBorder(
-                    Self.unreadFrameColor.opacity(hovering ? 0.78 : 0.48),
-                    lineWidth: 1.0
+                    Self.unreadFrameColor.opacity(hovering ? 0.78 : 0.42),
+                    lineWidth: 0.9
                 )
             } else if isMinimalRow {
-                shape.strokeBorder(Color.white.opacity(hovering ? 0.12 : 0.03), lineWidth: 0.5)
+                if hovering || isActiveRow {
+                    shape.strokeBorder(Color.white.opacity(hovering ? 0.12 : 0.06), lineWidth: 0.5)
+                }
             } else if isGlassSurface {
                 shape.strokeBorder(
                     hovering ? NotchGlassStyleTokens.cardHoverBorder : NotchGlassStyleTokens.cardIdleBorder,

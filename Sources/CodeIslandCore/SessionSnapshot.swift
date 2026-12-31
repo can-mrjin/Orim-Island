@@ -1558,6 +1558,7 @@ private func applyHookEvent(
             || terminationReason == "USER_CANCELED"
             || HermesHookPayload.endsInterruptedTurn(event)
         let hasPendingBackgroundWork = (event.rawJSON["fullyIdle"] as? Bool) == false
+            || (event.rawJSON["continuationActive"] as? Bool) == true
         let hasActiveSubagents = sessions[sessionId]?.subagents.values.contains {
             $0.status != .idle
         } == true

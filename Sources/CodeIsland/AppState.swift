@@ -631,6 +631,25 @@ final class AppState {
     /// next tool call — the card must not read idle while it does.
     nonisolated static let daemonTurnSettleTimeout: TimeInterval = 120
 
+    /// Fallback settle timeout for unmonitored native desktop app cards
+    /// (e.g. OpenCode Desktop without a tracked CLI PID) when a `Stop` hook
+    /// is missed.
+    nonisolated static let unmonitoredNativeAppSettleTimeout: TimeInterval = 120
+
+    nonisolated static func shouldSettleUnmonitoredNativeAppSession(
+        _ session: SessionSnapshot,
+        isWatchedByProcessMonitor: Bool,
+        elapsed: TimeInterval
+    ) -> Bool {
+        guard !isWatchedByProcessMonitor,
+              session.isNativeAppMode,
+              session.source != "google-antigravity",
+              session.status == .processing || session.status == .running else {
+            return false
+        }
+        return elapsed > unmonitoredNativeAppSettleTimeout
+    }
+
     /// Minutes an idle card with no process to outlive waits before it goes.
     nonisolated static let defaultStaleIdleMinutes = 10
 
@@ -740,7 +759,12 @@ final class AppState {
             let threshold: TimeInterval
             switch session.status {
             case .waitingApproval, .waitingQuestion: threshold = 300
-            default: threshold = session.currentTool != nil ? 180 : 300
+            default:
+                if session.source == "google-antigravity" && session.currentTool == "BackgroundTask" {
+                    threshold = 3600
+                } else {
+                    threshold = session.currentTool != nil ? 180 : 300
+                }
             }
             if elapsed > threshold {
                 sessions[key]?.status = .idle
@@ -762,6 +786,18 @@ final class AppState {
         // 30s cutoff prematurely flipped active Antigravity / Claude Desktop turns to idle.
         let nativeAppThinkingTimeout: TimeInterval = 300
         let codexTerminalTurnSettleTime: TimeInterval = 3
+        for (key, session) in sessions
+            where Self.shouldSettleUnmonitoredNativeAppSession(
+                session,
+                isWatchedByProcessMonitor: processMonitor.isWatching(key),
+                elapsed: -session.lastActivity.timeIntervalSinceNow
+            ) {
+            sessions[key]?.status = .idle
+            sessions[key]?.currentTool = nil
+            sessions[key]?.toolDescription = nil
+            sessions[key]?.liveCodexOutput = nil
+            bypassStore.finishCompaction(sessionId: key)
+        }
         for (key, session) in sessions
             where session.status == .processing
             && session.currentTool == nil

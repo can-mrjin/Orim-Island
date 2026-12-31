@@ -389,6 +389,47 @@ final class AppStateSessionHubTests: XCTestCase {
         XCTAssertFalse(appState.glanceCompletionActive)
     }
 
+    func testFoldExcessIdleRowsKeepsPriorityAndFirstThreeIdleRoots() {
+        let rows: [SessionForkRow] = [
+            SessionForkRow(id: "active-1", depth: 0, isLastSibling: false),
+            SessionForkRow(id: "idle-1", depth: 0, isLastSibling: false),
+            SessionForkRow(id: "idle-2", depth: 0, isLastSibling: false),
+            SessionForkRow(id: "idle-3", depth: 0, isLastSibling: false),
+            SessionForkRow(id: "idle-3-child", depth: 1, isLastSibling: true),
+            SessionForkRow(id: "idle-4", depth: 0, isLastSibling: false),
+            SessionForkRow(id: "idle-4-child", depth: 1, isLastSibling: true),
+            SessionForkRow(id: "unread-1", depth: 0, isLastSibling: true),
+        ]
+        let folded = SessionListMetrics.foldExcessIdleRows(
+            [("", nil, rows)],
+            maxReadIdle: 3,
+            isPriority: { $0 == "active-1" || $0 == "unread-1" }
+        )
+        XCTAssertEqual(folded.hiddenCount, 1)
+        XCTAssertEqual(
+            folded.visible.flatMap { $0.rows.map(\.id) },
+            ["active-1", "idle-1", "idle-2", "idle-3", "idle-3-child", "unread-1"]
+        )
+    }
+
+    func testCleanedPreviewTextStripsMarkdownAndDeduplicatesTitle() {
+        let raw = "@[Quote] > **核心结论**：`foo`\n| 部分 | 程度 |\n|---|---:|\n| 第1章 | 轻度 |"
+        XCTAssertEqual(
+            SessionTextSanitizer.cleanedPreviewText(raw),
+            "核心结论：foo 部分 程度 第1章 轻度"
+        )
+        XCTAssertNil(
+            SessionTextSanitizer.deduplicatedPreview(
+                "> 传统化学污染物进入水体后主要经稀释、吸附和降解而削减",
+                againstTitle: "传统化学污染物进入水体后主要经稀释…"
+            )
+        )
+        XCTAssertEqual(
+            SessionTextSanitizer.deduplicatedPreview("继续优化动画", againstTitle: "审计修改代码逻辑"),
+            "继续优化动画"
+        )
+    }
+
     // MARK: - P1-7: Activation Generation Guard
 
     func testActivationGenerationInvalidatesSupersededRequest() {

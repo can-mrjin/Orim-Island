@@ -722,12 +722,26 @@ final class GoogleAntigravitySupportTests: XCTestCase {
         XCTAssertEqual(appState.sessions[sid]?.currentTool, "BackgroundTask")
         XCTAssertFalse(appState.isSessionUnread(sid))
 
-        // Final Stop with fullyIdle: true -> transitions to idle and marks unread completion.
+        // Continuation still active even if fullyIdle is true -> stay running, no premature chime/unread.
         appState.handleEvent(try makeAgyEvent([
             "hook_event_name": "Stop",
             "_source": "google-antigravity",
             "session_id": sid,
             "fullyIdle": true,
+            "continuationActive": true,
+            "terminationReason": "NO_TOOL_CALL",
+        ]))
+        XCTAssertEqual(appState.sessions[sid]?.status, .running)
+        XCTAssertEqual(appState.sessions[sid]?.currentTool, "BackgroundTask")
+        XCTAssertFalse(appState.isSessionUnread(sid))
+
+        // Final Stop with fullyIdle: true & continuationActive: false -> transitions to idle and marks unread completion.
+        appState.handleEvent(try makeAgyEvent([
+            "hook_event_name": "Stop",
+            "_source": "google-antigravity",
+            "session_id": sid,
+            "fullyIdle": true,
+            "continuationActive": false,
             "terminationReason": "NO_TOOL_CALL",
             "last_assistant_message": "Build complete",
         ]))
