@@ -46,6 +46,9 @@ class SettingsWindowController {
         )
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        let toolbar = NSToolbar(identifier: "SettingsWindowToolbar")
+        toolbar.showsBaselineSeparator = false
+        window.toolbar = toolbar
         window.toolbarStyle = .unified
         window.title = L10n.shared["settings_title"]
         window.isMovableByWindowBackground = true
@@ -61,6 +64,7 @@ class SettingsWindowController {
         window.isRestorable = false
         window.isReleasedWhenClosed = false
         window.makeKeyAndOrderFront(nil)
+        window.makeFirstResponder(nil)
         NSApp.activate(ignoringOtherApps: true)
 
         // Revert to accessory policy after close without hiding the entire app.
