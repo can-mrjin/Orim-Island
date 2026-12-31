@@ -8,6 +8,19 @@
     <description>Most recent Orim Island updates</description>
     <language>en</language>
     <item>
+      <title>Version 1.0.3</title>
+      <link>https://github.com/can-mrjin/Orim-Island/releases/tag/v1.0.3</link>
+      <sparkle:version>1.0.3</sparkle:version>
+      <sparkle:shortVersionString>1.0.3</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <pubDate>Sat, 19 Dec 2026 09:49:39 +0000</pubDate>
+      <enclosure
+        url="https://github.com/can-mrjin/Orim-Island/releases/download/v1.0.3/Orim-Island.dmg"
+        sparkle:edSignature="YbDaK77Ou/OMZSvSrvmqLpsYGjvaTpVi66N4q5ccj8E+ZDmJj/dS5HtYV10n27r6Ipo69JMiVSzZ6XX823GoDQ=="
+        length="19153493"
+        type="application/octet-stream" />
+    </item>
+    <item>
       <title>Version 1.0.3-beta.1</title>
       <link>https://github.com/can-mrjin/Orim-Island/releases/tag/v1.0.3-beta.1</link>
       <sparkle:version>1.0.3-beta.1</sparkle:version>
