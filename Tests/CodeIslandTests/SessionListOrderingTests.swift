@@ -398,9 +398,9 @@ final class CompactSessionListLayoutTests: XCTestCase {
             s.source = "claude"
             s.cwd = "/Users/dev/code/project-\(index)"
             s.gitBranch = "feat/branch-\(index)"
-            s.status = index.isMultiple(of: 2) ? .running : .idle
-            s.currentTool = index.isMultiple(of: 2) ? "Edit" : nil
-            s.toolDescription = index.isMultiple(of: 2) ? "src/components/Dashboard.tsx" : nil
+            s.status = .running
+            s.currentTool = "Edit"
+            s.toolDescription = "src/components/Dashboard.tsx"
             s.lastUserPrompt = "Add filters to the dashboard page"
             s.addRecentMessage(ChatMessage(isUser: true, text: "Add filters to the dashboard page"))
             s.addRecentMessage(ChatMessage(isUser: false, text: "Adding a date-range and status filter bar."))
