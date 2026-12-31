@@ -151,8 +151,8 @@ private enum AtomSpriteCache {
     }
 
     private static func resourceURL(folder: String, skin: String, state: String, ext: String) -> URL? {
-        Bundle.module.url(forResource: state, withExtension: ext, subdirectory: "Resources/\(folder)/\(skin)")
-            ?? Bundle.module.url(forResource: state, withExtension: ext, subdirectory: "\(folder)/\(skin)")
+        Bundle.appModule.url(forResource: state, withExtension: ext, subdirectory: "Resources/\(folder)/\(skin)")
+            ?? Bundle.appModule.url(forResource: state, withExtension: ext, subdirectory: "\(folder)/\(skin)")
     }
 
     private static func loadSheet(folder: String, skin: String, state: String) -> AtomSpriteSheet? {

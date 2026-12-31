@@ -67,9 +67,9 @@ final class HoverAndDisplaySettingsTests: XCTestCase {
         let fastGrow = NotchSilhouetteTiming.profile(for: .growing, speed: 2.0)
         let slowGrow = NotchSilhouetteTiming.profile(for: .growing, speed: 0.5)
 
-        XCTAssertEqual(normalGrow.widthDuration, 0.24, accuracy: 0.0001)
-        XCTAssertEqual(normalGrow.heightDuration, 0.26, accuracy: 0.0001)
-        XCTAssertEqual(normalGrow.sampleDuration, 0.32, accuracy: 0.0001)
+        XCTAssertEqual(normalGrow.widthDuration, 0.32, accuracy: 0.0001)
+        XCTAssertEqual(normalGrow.heightDuration, 0.36, accuracy: 0.0001)
+        XCTAssertEqual(normalGrow.sampleDuration, 0.48, accuracy: 0.0001)
         XCTAssertLessThan(normalGrow.widthDuration, normalGrow.heightDuration, "width should lead height to avoid horizontal text clipping while opening")
 
         XCTAssertEqual(fastGrow.widthDuration, normalGrow.widthDuration / 2.0, accuracy: 0.0001)
@@ -81,10 +81,10 @@ final class HoverAndDisplaySettingsTests: XCTestCase {
         XCTAssertEqual(slowGrow.sampleDuration, normalGrow.sampleDuration * 2.0, accuracy: 0.0001)
 
         let shrinkFast = NotchSilhouetteTiming.profile(for: .shrinking, speed: 2.0)
-        XCTAssertEqual(shrinkFast.sampleDuration, 0.15, accuracy: 0.0001)
+        XCTAssertEqual(shrinkFast.sampleDuration, 0.17, accuracy: 0.0001)
 
         let microSlow = NotchSilhouetteTiming.profile(for: .micro, speed: 0.5)
-        XCTAssertEqual(microSlow.sampleDuration, 0.44, accuracy: 0.0001)
+        XCTAssertEqual(microSlow.sampleDuration, 0.56, accuracy: 0.0001)
     }
 
     func testSilhouetteTimingClampsOutOfRangeAndNonFiniteSpeeds() {

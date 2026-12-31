@@ -119,8 +119,8 @@ struct SettingsView: View {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(FlowSettingsPalette.cardBorder(scheme), lineWidth: 0.6)
                 )
-                .padding(.leading, 10)
-                .padding(.vertical, 10)
+                .padding(.leading, 8)
+                .padding(.vertical, 8)
 
             SettingsDetailContainer(page: selectedPage, appState: appState)
         }
@@ -171,9 +171,10 @@ private struct SettingsSidebarList: View {
                                                 : (isHovered ? FlowSettingsPalette.sidebarHovered(scheme) : Color.clear)
                                         )
                                 )
-                                .contentShape(Rectangle())
+                                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                         }
                         .buttonStyle(.plain)
+                        .focusEffectDisabled()
                         .onHover { inside in
                             hoveredPage = inside ? page : (hoveredPage == page ? nil : hoveredPage)
                         }
@@ -181,7 +182,7 @@ private struct SettingsSidebarList: View {
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.top, 44)
+            .padding(.top, 48)
             .padding(.bottom, 14)
         }
     }
