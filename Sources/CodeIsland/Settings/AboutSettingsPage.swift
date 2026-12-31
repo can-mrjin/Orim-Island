@@ -17,129 +17,209 @@ struct AboutPage: View {
 
     var body: some View {
         FlowSettingsPageShell(page: .about, title: l10n["about"]) {
-            FlowSettingsSection {
-                FlowSettingsRow(verticalPadding: 22) {
-                    VStack(spacing: 18) {
-                        AppLogoView(size: 96)
-
-                        VStack(spacing: 6) {
-                            Text("Orim Island")
-                                .font(.system(size: 24, weight: .bold))
-                            FlowValuePill(text: "Version \(AppVersion.current)")
-                        }
-
-                        VStack(spacing: 4) {
-                            Text(l10n["about_desc1"])
-                                .font(.system(size: 12.5))
-                                .foregroundStyle(.secondary)
-                                .multilineTextAlignment(.center)
-                            Text(String(format: l10n["about_desc2"], ConfigInstaller.builtInIntegrationCount))
-                                .font(.system(size: 12))
-                                .foregroundStyle(.tertiary)
-                                .multilineTextAlignment(.center)
-                        }
-
-                        HStack(spacing: 10) {
-                            aboutLink(
-                                "GitHub",
-                                icon: "chevron.left.forwardslash.chevron.right",
-                                url: ReleaseNotesLink.repositoryURL
-                            )
-                            aboutLink(
-                                "Issues",
-                                icon: "ladybug",
-                                url: ReleaseNotesLink.repositoryURL + "/issues"
-                            )
-                            aboutLink(
-                                String(format: l10n["release_notes_for_version"], AppVersion.current),
-                                icon: "doc.text",
-                                url: ReleaseNotesLink.url(forVersion: AppVersion.current).absoluteString
-                            )
-                        }
-                    }
-                    .frame(maxWidth: .infinity)
-                }
+            // Minimal centered hero header (macOS / Vibe Island style)
+            VStack(spacing: 8) {
+                AppLogoView(size: 64)
+                    .padding(.bottom, 2)
+                Text("Orim Island")
+                    .font(.system(size: 20, weight: .bold))
+                Text("v\(AppVersion.current)")
+                    .font(.system(size: 12.5, weight: .regular))
+                    .foregroundStyle(.secondary)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
 
-            FlowSettingsSection(title: l10n["settings_section_updates"]) {
-                FlowSettingsToggleRow(
-                    title: l10n["update_auto_check"],
-                    isOn: $updater.automaticallyChecksForUpdates
-                )
-                .disabled(updater.isHomebrewInstall)
-
-                FlowSettingsDivider()
-
-                FlowSettingsToggleRow(
-                    title: l10n["update_auto_download"],
-                    subtitle: l10n["update_auto_download_desc"],
-                    isOn: $updater.automaticallyDownloadsUpdates
-                )
-                .disabled(updater.isHomebrewInstall || !updater.automaticallyChecksForUpdates)
-
-                FlowSettingsDivider()
-
-                FlowSettingsToggleRow(
-                    title: l10n["update_include_beta"],
-                    subtitle: l10n["update_include_beta_desc"],
-                    isOn: $updater.includeBetaUpdates
-                )
-                .disabled(updater.isHomebrewInstall)
-
-                FlowSettingsDivider()
-
-                FlowSettingsRow(verticalPadding: 14) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        updateStatusSection
-
-                        HStack(spacing: 10) {
-                            aboutButton(l10n["update_check_now"], icon: "arrow.triangle.2.circlepath") {
-                                updater.checkForUpdates()
-                            }
-                            .disabled(updater.state == .checking)
-
-                            if case .available = updater.state, !updater.isHomebrewInstall {
-                                aboutButton(l10n["update_now"], icon: "arrow.down.to.line") {
-                                    updater.checkForUpdates()
-                                }
-                            }
-                        }
-
-                        if let checkedDate = updater.lastCheckedDate {
-                            Text(String(
-                                format: l10n["update_last_checked"],
-                                Self.lastCheckedFormatter.string(from: checkedDate)
-                            ))
-                            .font(.system(size: 11.5))
-                            .foregroundStyle(.tertiary)
-                        }
-
-                        if let reason = updater.readOnlyInstallReason {
-                            readOnlyLocationNotice(reason)
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-            }
-
+            // Updates card
             FlowSettingsSection {
-                FlowSettingsRow(verticalPadding: 12) {
-                    HStack {
+                FlowSettingsInteractiveRow(verticalPadding: 11) {
+                    updater.checkForUpdates()
+                } content: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20)
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(l10n["export_diagnostics"])
+                            Text(l10n["update_check_now"])
                                 .font(.system(size: 13.5))
-                            Text(l10n["export_diagnostics_desc"])
+                                .foregroundStyle(.primary)
+                            if let checkedDate = updater.lastCheckedDate {
+                                Text(String(
+                                    format: l10n["update_last_checked"],
+                                    Self.lastCheckedFormatter.string(from: checkedDate)
+                                ))
+                                .font(.system(size: 11))
+                                .foregroundStyle(.tertiary)
+                            }
+                        }
+                        Spacer()
+                        updateStatusSection
+                    }
+                }
+                .disabled(updater.state == .checking)
+
+                FlowSettingsDivider(leadingInset: 44)
+
+                aboutNavigationRow(
+                    title: String(format: l10n["release_notes_for_version"], AppVersion.current),
+                    subtitle: l10n["about_desc1"],
+                    icon: "doc.text",
+                    trailing: "v\(AppVersion.current)",
+                    url: ReleaseNotesLink.url(forVersion: AppVersion.current).absoluteString
+                )
+
+                FlowSettingsDivider(leadingInset: 44)
+
+                FlowSettingsRow(verticalPadding: 10) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.clockwise.circle")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(l10n["update_auto_check"])
+                                .font(.system(size: 13.5))
+                        }
+                        Spacer()
+                        Toggle("", isOn: $updater.automaticallyChecksForUpdates)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .disabled(updater.isHomebrewInstall)
+                    }
+                }
+
+                FlowSettingsDivider(leadingInset: 44)
+
+                FlowSettingsRow(verticalPadding: 10) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "arrow.down.circle")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(l10n["update_auto_download"])
+                                .font(.system(size: 13.5))
+                            Text(l10n["update_auto_download_desc"])
                                 .font(.system(size: 11.5))
                                 .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        Spacer(minLength: 12)
-                        aboutButton(l10n["export_diagnostics"], icon: "ladybug") {
-                            DiagnosticsExporter.export()
-                        }
-                        .help(l10n["export_diagnostics_desc"])
+                        Spacer()
+                        Toggle("", isOn: $updater.automaticallyDownloadsUpdates)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .disabled(updater.isHomebrewInstall || !updater.automaticallyChecksForUpdates)
                     }
                 }
+
+                FlowSettingsDivider(leadingInset: 44)
+
+                FlowSettingsRow(verticalPadding: 10) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "flask")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(l10n["update_include_beta"])
+                                .font(.system(size: 13.5))
+                            Text(l10n["update_include_beta_desc"])
+                                .font(.system(size: 11.5))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Toggle("", isOn: $updater.includeBetaUpdates)
+                            .labelsHidden()
+                            .toggleStyle(.switch)
+                            .disabled(updater.isHomebrewInstall)
+                    }
+                }
+
+                if let reason = updater.readOnlyInstallReason {
+                    FlowSettingsDivider(leadingInset: 44)
+                    FlowSettingsRow(verticalPadding: 10) {
+                        readOnlyLocationNotice(reason)
+                    }
+                }
+            }
+
+            // Links card
+            FlowSettingsSection {
+                aboutNavigationRow(
+                    title: "GitHub",
+                    icon: "globe",
+                    trailing: "can-mrjin/Orim-Island",
+                    url: ReleaseNotesLink.repositoryURL
+                )
+
+                FlowSettingsDivider(leadingInset: 44)
+
+                aboutNavigationRow(
+                    title: "Issues",
+                    icon: "ladybug",
+                    trailing: "GitHub",
+                    url: ReleaseNotesLink.repositoryURL + "/issues"
+                )
+            }
+
+            // Diagnostics card (matching Vibe Island's clean footer row)
+            FlowSettingsSection(footer: l10n["export_diagnostics_desc"]) {
+                FlowSettingsInteractiveRow(verticalPadding: 11) {
+                    DiagnosticsExporter.export()
+                } content: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "stethoscope")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .frame(width: 20)
+                        Text(l10n["export_diagnostics"])
+                            .font(.system(size: 13.5))
+                            .foregroundStyle(.primary)
+                        Spacer()
+                    }
+                }
+            }
+        }
+    }
+
+    private func aboutNavigationRow(
+        title: String,
+        subtitle: String? = nil,
+        icon: String,
+        trailing: String? = nil,
+        url: String
+    ) -> some View {
+        FlowSettingsInteractiveRow(verticalPadding: 11) {
+            if let dest = URL(string: url) {
+                NSWorkspace.shared.open(dest)
+            }
+        } content: {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 13.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(.primary)
+                    if let subtitle, !subtitle.isEmpty {
+                        Text(subtitle)
+                            .font(.system(size: 11.5))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer()
+                if let trailing, !trailing.isEmpty {
+                    Text(trailing)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(.secondary)
+                }
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.tertiary)
             }
         }
     }

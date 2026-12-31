@@ -1289,29 +1289,18 @@ private struct ExpandedHeaderFilterStrip: View {
                             if isSelected {
                                 Capsule(style: .continuous)
                                     .fill(Color.white.opacity(isGlass ? 0.16 : 0.13))
-                            } else if !isMinimalStyle {
-                                Capsule(style: .continuous)
-                                    .fill(Color.white.opacity(isGlass ? 0.05 : 0.03))
                             }
                         }
                     )
-                    .overlay {
-                        if !isMinimalStyle && isSelected {
-                            Capsule(style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
-                        }
-                    }
                 }
                 .buttonStyle(.plain)
                 .fixedSize()
             }
         }
-        .padding(isMinimalStyle ? 2 : 0)
+        .padding(2)
         .background {
-            if isMinimalStyle {
-                Capsule(style: .continuous)
-                    .fill(Color.white.opacity(isGlass ? 0.06 : 0.04))
-            }
+            Capsule(style: .continuous)
+                .fill(Color.white.opacity(isGlass ? 0.06 : 0.04))
         }
     }
 }
@@ -2169,15 +2158,6 @@ struct NotchIconButton: View {
                     if isEnabled && hovering {
                         Circle()
                             .fill(tint.opacity(isGlass ? 0.18 : 0.14))
-                    } else if !isMinimalStyle {
-                        Circle()
-                            .fill(tint.opacity(isGlass ? 0.07 : 0.05))
-                    }
-                }
-                .overlay {
-                    if !isMinimalStyle && isGlass && hovering && isEnabled {
-                        Circle()
-                            .strokeBorder(NotchGlassStyleTokens.iconHoverBorder, lineWidth: 0.5)
                     }
                 }
                 .scaleEffect(isEnabled && hovering && !reduceMotion ? 1.06 : 1.0)
@@ -2217,9 +2197,9 @@ private struct ExpandedHeaderControls: View {
     }
 
     var body: some View {
-        // 4pt between 24pt hit targets keeps the 6pt gap between the circles.
-        HStack(spacing: 4) {
-            if !isMinimalStyle && appState.surface == .sessionList && appState.unreadSessionCount > 0 {
+        // 2pt between 24pt hit targets keeps the expanded header airy and calm.
+        HStack(spacing: isMinimalStyle ? 2 : 3) {
+            if appState.surface == .sessionList && appState.unreadSessionCount > 0 {
                 NotchIconButton(
                     icon: "checkmark.circle",
                     tint: Color(red: 0.28, green: 0.80, blue: 1.0),
@@ -2244,7 +2224,7 @@ private struct ExpandedHeaderControls: View {
                 .accessibilityIdentifier("toggleArchivedSessions")
                 .transition(.opacity)
             }
-            if !isMinimalStyle && appState.surface == .sessionList {
+            if appState.surface == .sessionList {
                 NotchIconButton(
                     icon: "magnifyingglass",
                     tint: (appState.hubSearchExpanded || !appState.hubSearchQuery.isEmpty) ? Color(red: 0.38, green: 0.84, blue: 1.0) : .white,
@@ -2258,7 +2238,7 @@ private struct ExpandedHeaderControls: View {
                     }
                 }
             }
-            if !isMinimalStyle && showsRemoveIdle {
+            if showsRemoveIdle {
                 // Tinted like the banner while it is up; a second click puts it away.
                 NotchIconButton(icon: "trash",
                                 tint: appState.pendingIdleSessionRemoval != nil ? IdleSessionRemovalBanner.tint : .white,
@@ -6721,12 +6701,13 @@ private struct SessionCard: View {
                     shape.strokeBorder(Color.white.opacity(hovering ? 0.12 : 0.06), lineWidth: 0.5)
                 }
             } else if isGlassSurface {
-                shape.strokeBorder(
-                    hovering ? NotchGlassStyleTokens.cardHoverBorder : NotchGlassStyleTokens.cardIdleBorder,
-                    lineWidth: 0.65
-                )
+                if hovering {
+                    shape.strokeBorder(NotchGlassStyleTokens.cardHoverBorder, lineWidth: 0.5)
+                } else {
+                    shape.strokeBorder(Color.white.opacity(0.055), lineWidth: 0.5)
+                }
             } else {
-                shape.strokeBorder(Color.white.opacity(hovering ? 0.15 : 0.065), lineWidth: 0.5)
+                shape.strokeBorder(Color.white.opacity(hovering ? 0.13 : 0.045), lineWidth: 0.5)
             }
         }
         .accessibilityHidden(true)

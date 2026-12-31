@@ -40,6 +40,7 @@ struct AppearancePage: View {
     @AppStorage(SettingsKey.panelAccentTheme) private var panelAccentThemeRaw = SettingsDefaults.panelAccentTheme
     @AppStorage(SettingsKey.displayChoice) private var displayChoice = SettingsDefaults.displayChoice
     @State private var activeHasNotch: Bool = false
+    @State private var showMoreContentOptions: Bool = false
 
     private func refreshActiveDisplayNotch() {
         activeHasNotch = ScreenDetector.screenHasNotch(
@@ -137,13 +138,68 @@ struct AppearancePage: View {
             }
 
             FlowSettingsSection(title: l10n["panel"]) {
-                FlowSettingsPickerRow(
-                    title: l10n["interface_style"],
-                    subtitle: l10n["interface_style_desc"],
-                    selection: interfaceStyleBinding
-                ) {
-                    ForEach(InterfaceStyle.allCases) { style in
-                        Text(l10n[style.titleKey]).tag(style)
+                FlowSettingsRow(verticalPadding: 12) {
+                    HStack(spacing: 12) {
+                        ForEach(InterfaceStyle.allCases) { style in
+                            let selected = interfaceStyleBinding.wrappedValue == style
+                            let isZh = l10n.effectiveLanguage.hasPrefix("zh")
+                            Button {
+                                interfaceStyleBinding.wrappedValue = style
+                            } label: {
+                                VStack(spacing: 8) {
+                                    // Mini visual notch preview
+                                    ZStack {
+                                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                            .fill(Color.black)
+                                            .frame(width: 96, height: 22)
+                                        HStack(spacing: 5) {
+                                            Circle()
+                                                .fill(Color(red: 0.30, green: 0.88, blue: 0.45))
+                                                .frame(width: 5, height: 5)
+                                            if style != .minimal {
+                                                RoundedRectangle(cornerRadius: 1.5)
+                                                    .fill(Color.white.opacity(0.45))
+                                                    .frame(width: 28, height: 3.5)
+                                            }
+                                            Spacer()
+                                            Text(style == .minimal ? "2" : "2 ses")
+                                                .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                                                .foregroundStyle(.white.opacity(style == .minimal ? 0.85 : 0.55))
+                                        }
+                                        .padding(.horizontal, 8)
+                                        .frame(width: 96)
+                                    }
+                                    .padding(.top, 2)
+
+                                    VStack(spacing: 2) {
+                                        Text(l10n[style.titleKey])
+                                            .font(.system(size: 12.5, weight: selected ? .semibold : .medium))
+                                            .foregroundStyle(.primary)
+                                        Text(
+                                            style == .minimal
+                                                ? (isZh ? "给菜单栏图标让路" : "Compact & quiet")
+                                                : (isZh ? "标题与状态一目了然" : "Title & status visible")
+                                        )
+                                        .font(.system(size: 10.5))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                    }
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .padding(.horizontal, 10)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(selected ? Color.accentColor.opacity(0.10) : Color.white.opacity(0.03))
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .strokeBorder(selected ? Color.accentColor.opacity(0.85) : Color.primary.opacity(0.10), lineWidth: selected ? 1.5 : 0.7)
+                                )
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
                 }
 
@@ -166,7 +222,8 @@ struct AppearancePage: View {
                         ),
                         range: PanelOpacity.minimum...PanelOpacity.maximum,
                         step: PanelOpacity.step,
-                        tickCount: 4
+                        tickCount: 4,
+                        defaultValue: SettingsDefaults.panelOpacity
                     )
                 }
 
@@ -214,7 +271,8 @@ struct AppearancePage: View {
                     value: notchAnimationSpeedBinding,
                     range: NotchAnimationSpeed.minimum...NotchAnimationSpeed.maximum,
                     step: NotchAnimationSpeed.step,
-                    tickCount: 9
+                    tickCount: 9,
+                    defaultValue: SettingsDefaults.notchAnimationSpeed
                 )
 
                 FlowSettingsDivider()
@@ -253,7 +311,8 @@ struct AppearancePage: View {
                     ),
                     range: 480...780,
                     step: 20,
-                    tickCount: 8
+                    tickCount: 8,
+                    defaultValue: Double(SettingsDefaults.expandedPanelWidth)
                 )
 
                 FlowSettingsDivider()
@@ -269,7 +328,8 @@ struct AppearancePage: View {
                     ),
                     range: Double(collapsedMin)...Double(NotchWidthScale.max),
                     step: Double(NotchWidthScale.step),
-                    tickCount: activeHasNotch ? 6 : 9
+                    tickCount: activeHasNotch ? 6 : 9,
+                    defaultValue: Double(SettingsDefaults.collapsedWidthScale)
                 )
 
                 FlowSettingsDivider()
@@ -335,56 +395,68 @@ struct AppearancePage: View {
                 )
                 FlowSettingsDivider()
                 FlowSettingsToggleRow(
-                    title: l10n["show_task_progress"],
-                    subtitle: l10n["show_task_progress_desc"],
-                    isOn: $showTaskProgress
-                )
-                FlowSettingsDivider()
-                FlowSettingsPickerRow(
-                    title: l10n["task_progress_style"],
-                    selection: taskProgressStyleBinding,
-                    disabled: !showTaskProgress
-                ) {
-                    ForEach(TaskProgressStyle.allCases, id: \.self) { style in
-                        Text(l10n[style.titleKey]).tag(style)
-                    }
-                }
-                FlowSettingsDivider()
-                FlowSettingsToggleRow(
-                    title: l10n["show_session_recap"],
-                    subtitle: l10n["show_session_recap_desc"],
-                    isOn: $showSessionRecap
-                )
-                FlowSettingsDivider()
-                FlowSettingsToggleRow(
                     title: l10n["show_model_label"],
                     subtitle: l10n["show_model_label_desc"],
                     isOn: $showModelLabel
                 )
                 FlowSettingsDivider()
-                FlowSettingsToggleRow(
-                    title: l10n["show_usage_stats"],
-                    subtitle: l10n["show_usage_stats_desc"],
-                    isOn: $showUsageStats
-                )
-                FlowSettingsDivider()
-                FlowSettingsToggleRow(
-                    title: l10n["show_claude_quota"],
-                    subtitle: l10n["show_claude_quota_desc"],
-                    isOn: $showClaudeQuota
-                )
-                FlowSettingsDivider()
-                FlowSettingsPickerRow(
-                    title: l10n["claude_quota_chip"],
-                    selection: $claudeQuotaChip,
-                    disabled: !showClaudeQuota
-                ) {
-                    Text(l10n["quota_chip_off"]).tag(ClaudeQuotaChipMode.off.rawValue)
-                    Text(l10n["quota_chip_auto"]).tag(ClaudeQuotaChipMode.auto.rawValue)
-                    Text(l10n["quota_chip_session"]).tag(ClaudeQuotaChipMode.session.rawValue)
-                    Text(l10n["quota_chip_weekly"]).tag(ClaudeQuotaChipMode.weeklyAll.rawValue)
-                    Text(l10n["quota_chip_weekly_model"]).tag(ClaudeQuotaChipMode.weeklyScoped.rawValue)
+                DisclosureGroup(isExpanded: $showMoreContentOptions) {
+                    VStack(spacing: 0) {
+                        FlowSettingsDivider()
+                        FlowSettingsToggleRow(
+                            title: l10n["show_task_progress"],
+                            subtitle: l10n["show_task_progress_desc"],
+                            isOn: $showTaskProgress
+                        )
+                        FlowSettingsDivider()
+                        FlowSettingsPickerRow(
+                            title: l10n["task_progress_style"],
+                            selection: taskProgressStyleBinding,
+                            disabled: !showTaskProgress
+                        ) {
+                            ForEach(TaskProgressStyle.allCases, id: \.self) { style in
+                                Text(l10n[style.titleKey]).tag(style)
+                            }
+                        }
+                        FlowSettingsDivider()
+                        FlowSettingsToggleRow(
+                            title: l10n["show_session_recap"],
+                            subtitle: l10n["show_session_recap_desc"],
+                            isOn: $showSessionRecap
+                        )
+                        FlowSettingsDivider()
+                        FlowSettingsToggleRow(
+                            title: l10n["show_usage_stats"],
+                            subtitle: l10n["show_usage_stats_desc"],
+                            isOn: $showUsageStats
+                        )
+                        FlowSettingsDivider()
+                        FlowSettingsToggleRow(
+                            title: l10n["show_claude_quota"],
+                            subtitle: l10n["show_claude_quota_desc"],
+                            isOn: $showClaudeQuota
+                        )
+                        FlowSettingsDivider()
+                        FlowSettingsPickerRow(
+                            title: l10n["claude_quota_chip"],
+                            selection: $claudeQuotaChip,
+                            disabled: !showClaudeQuota
+                        ) {
+                            Text(l10n["quota_chip_off"]).tag(ClaudeQuotaChipMode.off.rawValue)
+                            Text(l10n["quota_chip_auto"]).tag(ClaudeQuotaChipMode.auto.rawValue)
+                            Text(l10n["quota_chip_session"]).tag(ClaudeQuotaChipMode.session.rawValue)
+                            Text(l10n["quota_chip_weekly"]).tag(ClaudeQuotaChipMode.weeklyAll.rawValue)
+                            Text(l10n["quota_chip_weekly_model"]).tag(ClaudeQuotaChipMode.weeklyScoped.rawValue)
+                        }
+                    }
+                    .padding(.horizontal, -14)
+                } label: {
+                    Text(l10n.effectiveLanguage.hasPrefix("zh") ? "更多卡片信息与额度选项" : "More card & quota options")
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
             }
         }
         .onAppear {

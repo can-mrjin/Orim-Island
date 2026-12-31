@@ -14,29 +14,61 @@ extension View {
     }
 }
 
+// MARK: - Native Frosted Window & Sidebar Backdrop
+
+struct FlowVisualEffectBackdrop: NSViewRepresentable {
+    let material: NSVisualEffectView.Material
+    var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = material
+        view.blendingMode = blendingMode
+        view.state = .followsWindowActiveState
+        return view
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+        nsView.blendingMode = blendingMode
+    }
+}
+
 // MARK: - Settings Palette (Light & Dark Adaptive over Liquid Glass Window Chrome)
 
 enum FlowSettingsPalette {
+    static func windowBackground(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color(red: 0.11, green: 0.11, blue: 0.12)
+            : Color(nsColor: .windowBackgroundColor)
+    }
+
+    static func sidebarFill(_ scheme: ColorScheme) -> Color {
+        scheme == .dark
+            ? Color.white.opacity(0.045)
+            : Color(nsColor: .controlBackgroundColor).opacity(0.65)
+    }
+
     static func cardFill(_ scheme: ColorScheme) -> Color {
         scheme == .dark
-            ? Color.white.opacity(0.065)
-            : Color(nsColor: .controlBackgroundColor).opacity(0.72)
+            ? Color.white.opacity(0.055)
+            : Color(nsColor: .controlBackgroundColor).opacity(0.78)
     }
 
     static func cardBorder(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.095) : Color.black.opacity(0.065)
+        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.065)
     }
 
     static func rowDivider(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.06)
+        scheme == .dark ? Color.white.opacity(0.07) : Color.black.opacity(0.06)
     }
 
     static func sidebarSelected(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.12) : Color.black.opacity(0.08)
+        scheme == .dark ? Color.white.opacity(0.11) : Color.black.opacity(0.08)
     }
 
     static func sidebarHovered(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.04)
+        scheme == .dark ? Color.white.opacity(0.055) : Color.black.opacity(0.04)
     }
 
     static func valuePillFill(_ scheme: ColorScheme) -> Color {
@@ -90,20 +122,72 @@ struct FlowSettingsPageShell<Content: View>: View {
     let page: SettingsPage
     let title: String
     @ViewBuilder let content: () -> Content
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        ScrollView(.vertical, showsIndicators: true) {
-            VStack(alignment: .leading, spacing: 20) {
-                content()
+        ZStack(alignment: .top) {
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 20) {
+                    content()
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 56)
+                .padding(.bottom, 30)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollContentBackground(.hidden)
+            .scrollEdgeEffectStyleSoftIfAvailable()
+
+            // Floating translucent page header aligned with traffic lights
+            HStack(spacing: 10) {
+                SettingsIconBadge(
+                    systemName: page.icon,
+                    topColor: page.gradientTop,
+                    bottomColor: page.gradientBottom,
+                    size: 22
+                )
+                Text(title)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.primary)
+                Spacer()
             }
             .padding(.horizontal, 24)
-            .padding(.top, 10)
-            .padding(.bottom, 28)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 48)
+            .background(
+                LinearGradient(
+                    colors: [
+                        FlowSettingsPalette.windowBackground(scheme).opacity(0.94),
+                        FlowSettingsPalette.windowBackground(scheme).opacity(0.78),
+                        FlowSettingsPalette.windowBackground(scheme).opacity(0.0),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            )
+            .allowsHitTesting(false)
         }
-        .scrollContentBackground(.hidden)
-        .scrollEdgeEffectStyleSoftIfAvailable()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Interactive row wrapper with subtle macOS hover fill for clickable list rows.
+struct FlowSettingsInteractiveRow<Content: View>: View {
+    var verticalPadding: CGFloat = 11
+    let action: () -> Void
+    @ViewBuilder let content: () -> Content
+    @State private var hovering = false
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Button(action: action) {
+            FlowSettingsRow(verticalPadding: verticalPadding) {
+                content()
+            }
+            .background(hovering ? FlowSettingsPalette.sidebarHovered(scheme) : Color.clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
     }
 }
 
@@ -234,6 +318,7 @@ struct FlowSettingsPickerRow<SelectionValue: Hashable, Options: View>: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
+                .buttonStyle(.borderless)
                 .frame(minWidth: 120, maxWidth: 240, alignment: .trailing)
                 .layoutPriority(1)
                 .disabled(disabled)
@@ -306,6 +391,7 @@ struct FlowSettingsSliderRow: View {
     let range: ClosedRange<Double>
     let step: Double
     var tickCount: Int = 11
+    var defaultValue: Double? = nil
     var disabled: Bool = false
 
     @State private var draftValue: Double
@@ -319,6 +405,7 @@ struct FlowSettingsSliderRow: View {
         range: ClosedRange<Double>,
         step: Double,
         tickCount: Int = 11,
+        defaultValue: Double? = nil,
         disabled: Bool = false
     ) {
         self.title = title
@@ -328,6 +415,7 @@ struct FlowSettingsSliderRow: View {
         self.range = range
         self.step = step
         self.tickCount = tickCount
+        self.defaultValue = defaultValue
         self.disabled = disabled
         self._draftValue = State(initialValue: Self.clamped(value.wrappedValue, in: range))
     }
@@ -354,6 +442,21 @@ struct FlowSettingsSliderRow: View {
                         .font(.system(size: 13.5, weight: .regular))
                         .foregroundStyle(disabled ? .secondary : .primary)
                     Spacer(minLength: 12)
+                    if let defaultValue, abs(value - defaultValue) > 0.001, !disabled {
+                        Button {
+                            let target = Self.clamped(defaultValue, in: range)
+                            draftValue = target
+                            value = target
+                        } label: {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.system(size: 10.5, weight: .medium))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 20, height: 20)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help("重置为默认值")
+                    }
                     FlowValuePill(text: valueText)
                 }
 
